@@ -7,6 +7,7 @@ import ChartCard from '../components/dashboard/ChartCard';
 import PendingActionsCard from '../components/dashboard/PendingActionsCard';
 import DriverCollectionsCard from '../components/dashboard/DriverCollectionsCard';
 import ExpenseApprovalsCard from '../components/dashboard/ExpenseApprovalsCard';
+import PurchaseApprovalsCard from '../components/dashboard/PurchaseApprovalsCard';
 import NonCashReceiptsCard from '../components/dashboard/NonCashReceiptsCard';
 import CurrentBalanceModal from '../components/dashboard/CurrentBalanceModal';
 
@@ -89,6 +90,11 @@ function Dashboard() {
                 />
 
               </section>
+
+              <PurchaseApprovalsCard
+                approvals={data.purchaseApprovals || []}
+                onSuccess={refresh}
+              />
 
               <section className="dashboard-subgrid">
                 <DriverCollectionsCard drivers={data.drivers} />

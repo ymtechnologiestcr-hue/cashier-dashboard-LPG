@@ -36,7 +36,7 @@ function ExpenseApprovalsCard({ approvals, onSuccess, availableCash = null }) {
           <p className="summary-title">Expense Approvals</p>
           <h2 className="summary-subtitle">Awaiting your review</h2>
         </div>
-        <a href="#" className="view-link">View all →</a>
+        {/* <a href="#" className="view-link">View all →</a> */}
       </div>
       <div className="approvals-list">
         {approvals.length === 0 ? (

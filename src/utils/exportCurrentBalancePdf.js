@@ -180,7 +180,7 @@ export async function exportCurrentBalancePdf({
         const desc = e.description && e.description !== typeStr ? ` (${e.description})` : '';
         return [
           formatTime(e.timestamp),
-          e.reference_id || '-',
+          e.display_reference || e.reference_id || '-',
           e.source || e.payee || 'Customer',
           `${typeStr}${desc}`,
           (e.payment_mode || 'CASH').toUpperCase(),
@@ -249,7 +249,7 @@ export async function exportCurrentBalancePdf({
         const desc = e.description && e.description !== typeStr ? ` (${e.description})` : '';
         return [
           formatTime(e.timestamp),
-          e.reference_id || '-',
+          e.display_reference || e.reference_id || '-',
           e.payee || e.source || 'N/A',
           `${typeStr}${desc}`,
           (e.payment_mode || 'CASH').toUpperCase(),
