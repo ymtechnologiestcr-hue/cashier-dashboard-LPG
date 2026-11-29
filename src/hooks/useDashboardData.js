@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { getDashboardData } from '../services/dashboardService';
-import { getCashFlowEntries } from '../services/cashierApi';
+import {
+  getCashFlowEntries,
+  getPurchaseLoadApprovals,
+} from '../services/cashierApi';
 
 export function useDashboardData(range = {}) {
   const [data, setData] = useState(null);
@@ -17,9 +20,10 @@ export function useDashboardData(range = {}) {
 
     Promise.all([
       getDashboardData({ startDate, endDate }),
-      startDate ? getCashFlowEntries(startDate).catch(() => null) : Promise.resolve(null)
+      startDate ? getCashFlowEntries(startDate).catch(() => null) : Promise.resolve(null),
+      getPurchaseLoadApprovals().catch(() => []),
     ])
-      .then(([dashboardData, cashFlowData]) => {
+      .then(([dashboardData, cashFlowData, purchaseApprovals]) => {
         if (active) {
           if (cashFlowData?.summary?.cashIn) {
             const cashInMetric = dashboardData.metrics?.find((m) => m.title === 'Total Cash In');
@@ -39,7 +43,7 @@ export function useDashboardData(range = {}) {
               };
             }
           }
-          setData(dashboardData);
+          setData({ ...dashboardData, purchaseApprovals });
         }
       })
       .catch((err) => {

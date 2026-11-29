@@ -11,6 +11,10 @@ function OpeningCash() {
   const [lastClosingBalance, setLastClosingBalance] = useState(null);
   // Petty cash the cashier set aside when the previous day was closed.
   const [lastPettyCash, setLastPettyCash] = useState(0);
+  const [isDayStarted, setIsDayStarted] = useState(false);
+  const [activeOpening, setActiveOpening] = useState(null);
+  const [loadingStatus, setLoadingStatus] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   const [denominations, setDenominations] = useState([
     { label: '₹500', value: 500, count: 0 },
@@ -29,13 +33,43 @@ function OpeningCash() {
   useEffect(() => {
     async function loadLastClosing() {
       try {
+        setLoadingStatus(true);
         const response = await getLastClosingBalance();
         if (response?.success) {
           setLastClosingBalance(response.total_cash);
           setLastPettyCash(Number(response.petty_cash ?? response.pettyCash ?? 0));
+
+          const started = Boolean(response.isDayStarted);
+          setIsDayStarted(started);
+          setActiveOpening(started ? response.activeOpening || null : null);
+
+          if (started) {
+            localStorage.setItem(CASH_DAY_CLOSED_KEY, 'false');
+            window.dispatchEvent(new Event('cashier-day-state-changed'));
+
+            const savedDenoms = Array.isArray(response.activeOpening?.denominations)
+              ? response.activeOpening.denominations
+              : [];
+            if (savedDenoms.length) {
+              setDenominations((prev) =>
+                prev.map((item) => {
+                  const matched = savedDenoms.find(
+                    (entry) => Number(entry.value) === item.value && entry.label !== 'Coins'
+                  );
+                  return matched ? { ...item, count: Number(matched.count || 0) } : item;
+                })
+              );
+              const savedCoins = savedDenoms.find((entry) => entry.label === 'Coins');
+              if (savedCoins) {
+                setCoinAmount(Number(savedCoins.subtotal ?? savedCoins.value ?? 0));
+              }
+            }
+          }
         }
       } catch (err) {
         console.error('Failed to fetch last closing balance:', err);
+      } finally {
+        setLoadingStatus(false);
       }
     }
 
@@ -43,6 +77,10 @@ function OpeningCash() {
   }, []);
 
   const handleStartDay = async () => {
+    if (isDayStarted || submitting || loadingStatus) {
+      return;
+    }
+
     setMessage('');
     setError('');
 
@@ -51,25 +89,42 @@ function OpeningCash() {
       return;
     }
 
-    const response = await startCashierDay({
-      totalAmount: totalBalance,
-      denominations: [
-        ...denominations.map((denom) => ({
-          label: denom.label,
-          value: denom.value,
-          count: denom.count,
-          subtotal: denom.value * denom.count,
-        })),
-        { label: 'Coins', value: Number(coinAmount || 0), count: 1, subtotal: Number(coinAmount || 0) },
-      ],
-    });
+    try {
+      setSubmitting(true);
+      const response = await startCashierDay({
+        totalAmount: totalBalance,
+        denominations: [
+          ...denominations.map((denom) => ({
+            label: denom.label,
+            value: denom.value,
+            count: denom.count,
+            subtotal: denom.value * denom.count,
+          })),
+          { label: 'Coins', value: Number(coinAmount || 0), count: 1, subtotal: Number(coinAmount || 0) },
+        ],
+      });
 
-    if (response?.success) {
-      localStorage.setItem(CASH_DAY_CLOSED_KEY, 'false');
-      window.dispatchEvent(new Event('cashier-day-state-changed'));
-      setMessage(response.message);
-    } else {
-      setError(response?.message || 'Unable to start day.');
+      if (response?.success) {
+        localStorage.setItem(CASH_DAY_CLOSED_KEY, 'false');
+        window.dispatchEvent(new Event('cashier-day-state-changed'));
+        setIsDayStarted(true);
+        setActiveOpening(response.opening || null);
+        setMessage(response.message);
+      } else {
+        setError(response?.message || 'Unable to start day.');
+      }
+    } catch (err) {
+      if (err?.status === 409 || err?.data?.isDayStarted) {
+        setIsDayStarted(true);
+        if (err?.data?.activeOpening) {
+          setActiveOpening(err.data.activeOpening);
+        }
+        localStorage.setItem(CASH_DAY_CLOSED_KEY, 'false');
+        window.dispatchEvent(new Event('cashier-day-state-changed'));
+      }
+      setError(err?.message || 'Unable to start day.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -94,6 +149,7 @@ function OpeningCash() {
                       className="denom-input"
                       type="number"
                       min="0"
+                      disabled={isDayStarted}
                       value={denom.count}
                       onChange={(event) => {
                         const count = Number(event.target.value);
@@ -120,6 +176,7 @@ function OpeningCash() {
                     className="denom-input"
                     type="number"
                     min="0"
+                    disabled={isDayStarted}
                     value={coinAmount}
                     placeholder="Total"
                     onChange={(event) => {
@@ -157,9 +214,29 @@ function OpeningCash() {
                 </div>
               </div>
 
-              <button className="start-day-button" type="button" onClick={handleStartDay}>
-                Start Day ⊙
+              <button
+                className="start-day-button"
+                type="button"
+                disabled={isDayStarted || submitting || loadingStatus}
+                onClick={handleStartDay}
+              >
+                {loadingStatus
+                  ? 'Checking status...'
+                  : isDayStarted
+                  ? 'Day Already Started ✓'
+                  : submitting
+                  ? 'Starting Day...'
+                  : 'Start Day ⊙'}
               </button>
+
+              {(message || isDayStarted) && (
+                <div className="success-box" style={{ marginTop: '16px' }}>
+                  {message ||
+                    `Cashier day is already started${
+                      activeOpening?.startedAt ? ` (started at ${activeOpening.startedAt})` : ''
+                    }. Close the current day first before starting again.`}
+                </div>
+              )}
 
               {lastClosingBalance !== null && (
                 <div style={{ marginTop: '24px', backgroundColor: '#fdf8ec', borderRadius: '12px', padding: '20px', border: '1px solid #f0e6d2' }}>
@@ -187,7 +264,6 @@ function OpeningCash() {
                 </div>
               )}
 
-              {message && <div className="success-box" style={{ marginTop: '16px' }}>{message}</div>}
               {error && <div className="error-box" style={{ marginTop: '16px' }}>{error}</div>}
 
               <div className="info-box">

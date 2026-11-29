@@ -10,6 +10,17 @@ export async function getCashierDashboard(range = {}) {
   return fetchJson(`${API_BASE}/cashier/dashboard${query ? `?${query}` : ''}`);
 }
 
+export async function getPurchaseLoadApprovals() {
+  const response = await fetchJson(`${API_BASE}/godown/stock-in-loads`);
+  return (response?.data || []).filter((load) => load.canApprove);
+}
+
+export async function approvePurchaseLoad(loadId) {
+  return fetchJson(`${API_BASE}/godown/stock-in-loads/${loadId}/approve`, {
+    method: 'PUT',
+  });
+}
+
 export async function getCashFlowEntries(date) {
   return fetchJson(`${API_BASE}/cashier/cash-flow/entries?date=${date}`);
 }

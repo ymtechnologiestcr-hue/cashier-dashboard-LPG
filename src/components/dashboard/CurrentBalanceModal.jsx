@@ -177,7 +177,9 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                         cashInEntries.map((entry, idx) => (
                           <tr key={idx}>
                             <td className="col-time">{formatTime(entry.timestamp)}</td>
-                            <td className="col-ref">{entry.reference_id}</td>
+                            <td className="col-ref">
+                              {entry.display_reference || entry.reference_id}
+                            </td>
                             <td className="col-source">
                               <span style={{ fontWeight: 600, color: '#1e293b' }}>
                                 {entry.source || entry.payee || 'Customer'}
@@ -239,7 +241,9 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                         cashOutEntries.map((entry, idx) => (
                           <tr key={idx}>
                             <td className="col-time">{formatTime(entry.timestamp)}</td>
-                            <td className="col-ref">{entry.reference_id}</td>
+                            <td className="col-ref">
+                              {entry.display_reference || entry.reference_id}
+                            </td>
                             <td className="col-source">
                               <span style={{ fontWeight: 600, color: '#1e293b' }}>
                                 {entry.payee || entry.source || 'N/A'}
