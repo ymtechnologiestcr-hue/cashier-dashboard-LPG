@@ -953,11 +953,18 @@ function CashIn() {
     }
 
     try {
+      const isSelectedNewCustomer =
+        selectedCustomer.canReturnCylinder === false ||
+        selectedCustomer.customerType === 'NEW' ||
+        selectedCustomer.customer_type === 'NEW';
+
       const response = await recordOfficeSale({
+        customer_id: Number(selectedCustomer.id),
         customer_name: selectedCustomer.name,
         phone: customerPhone,
         address: customerAddress,
         items,
+        empty_returned_qty: isSelectedNewCustomer ? 0 : undefined,
         payment_method: officePaymentMode === 'SPLIT' ? 'PART_PAYMENT' : officePayments[0].mode,
         cash_amount: officePaymentMode === 'SPLIT' ? Number(officePayments.find(p => p.mode === 'CASH')?.amount || 0) : undefined,
         transaction_id: officePaymentMode === 'SPLIT' 
@@ -988,7 +995,7 @@ function CashIn() {
       }
     } catch (error) {
       console.error('Office sale submission failed:', error);
-      setOfficeSaleError('Unable to submit office sale.');
+      setOfficeSaleError(error?.response?.data?.message || error?.message || 'Unable to submit office sale.');
     }
   };
 
@@ -1710,19 +1717,63 @@ function CashIn() {
                         />
                         {customerResults.length > 0 && (
                           <div className="search-results">
-                            {customerResults.map((customer) => (
-                              <button
-                                type="button"
-                                key={customer.id}
-                                className="search-item"
-                                onClick={() => handleSelectCustomer(customer)}
-                              >
-                                <span>{customer.name}</span>
-                                <span>{customer.phone}</span>
-                              </button>
-                            ))}
+                            {customerResults.map((customer) => {
+                              const isNew =
+                                customer.canReturnCylinder === false ||
+                                customer.customerType === 'NEW' ||
+                                customer.customer_type === 'NEW';
+                              return (
+                                <button
+                                  type="button"
+                                  key={customer.id}
+                                  className="search-item"
+                                  onClick={() => handleSelectCustomer(customer)}
+                                >
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                    <span>{customer.name}</span>
+                                    <span
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 700,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        background: isNew ? '#FEF3C7' : '#DBEAFE',
+                                        color: isNew ? '#92400E' : '#1E40AF',
+                                      }}
+                                    >
+                                      {isNew ? 'NEW' : 'EXISTING'}
+                                    </span>
+                                  </span>
+                                  <span>{customer.phone}</span>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
+                        {selectedCustomer && (() => {
+                          const isSelectedNew =
+                            selectedCustomer.canReturnCylinder === false ||
+                            selectedCustomer.customerType === 'NEW' ||
+                            selectedCustomer.customer_type === 'NEW';
+                          return (
+                            <div
+                              style={{
+                                marginTop: '8px',
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                fontSize: '12px',
+                                fontWeight: 500,
+                                background: isSelectedNew ? '#FFFBEB' : '#EFF6FF',
+                                border: `1px solid ${isSelectedNew ? '#FDE68A' : '#BFDBFE'}`,
+                                color: isSelectedNew ? '#92400E' : '#1E40AF',
+                              }}
+                            >
+                              {isSelectedNew
+                                ? 'New Customer — first cylinder purchase. Empty cylinder return is disabled (0 empties recorded).'
+                                : 'Existing Customer — eligible for empty cylinder return with this sale.'}
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div className="form-group">
                         <label>Bill Number</label>
