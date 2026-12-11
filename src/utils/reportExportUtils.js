@@ -60,11 +60,31 @@ export function exportToExcel({ filename = 'report.xlsx', sheets = [] }) {
   }
 }
 
+function resolveCashierAgencyName(explicitName) {
+  if (explicitName && String(explicitName).trim()) {
+    return String(explicitName).trim();
+  }
+  try {
+    const raw = typeof window !== 'undefined' ? localStorage.getItem('cashier_auth_user') : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const name = parsed?.agency_name || parsed?.company_name || parsed?.agencyName;
+      if (name && String(name).trim()) {
+        return String(name).trim();
+      }
+    }
+  } catch {
+    // Ignore storage read error gracefully
+  }
+  return 'Gas Agency';
+}
+
 export function exportToPdf({
   filename = 'report.pdf',
   title = 'Report',
   subtitle = '',
   dateRange = '',
+  agencyName = undefined,
   headers = [],
   data = [],
   totals = null,
@@ -79,20 +99,23 @@ export function exportToPdf({
     });
 
     const pageWidth = doc.internal.pageSize.getWidth();
+    const resolvedAgencyName = resolveCashierAgencyName(agencyName);
 
-    // Primary Brand Header
-    doc.setFillColor(15, 28, 52); // #0f1c34 deep navy
-    doc.rect(0, 0, pageWidth, 55, 'F');
+    // Colorful brand header (Deep teal-navy + emerald accent strip)
+    doc.setFillColor(15, 118, 110); // #0f766e rich teal
+    doc.rect(0, 0, pageWidth, 56, 'F');
+    doc.setFillColor(16, 185, 129); // #10b981 emerald accent strip
+    doc.rect(0, 56, pageWidth, 4, 'F');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(255, 255, 255);
-    doc.text('SURAJ GAS AGENCY', 30, 25);
+    doc.text(`${resolvedAgencyName.toUpperCase()} — CASHIER DASHBOARD`, 30, 26);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    doc.setTextColor(180, 200, 230);
-    doc.text('Cashier Dashboard - Official Report', 30, 42);
+    doc.setTextColor(209, 250, 229);
+    doc.text('Cashier Dashboard - Official Financial Report', 30, 44);
 
     const generatedOn = new Date().toLocaleString('en-IN', {
       timeZone: 'Asia/Kolkata',
@@ -100,28 +123,31 @@ export function exportToPdf({
       timeStyle: 'short',
     });
     doc.setFontSize(8);
-    doc.text(`Generated: ${generatedOn}`, pageWidth - 30, 42, { align: 'right' });
+    doc.text(`Generated: ${generatedOn}`, pageWidth - 30, 44, { align: 'right' });
 
     // Report Title & Metadata Section
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
-    doc.setTextColor(22, 27, 46);
-    doc.text(title, 30, 80);
+    doc.setTextColor(15, 118, 110);
+    doc.text(title, 30, 82);
 
-    let currentY = 95;
+    let currentY = 98;
     if (subtitle) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.setTextColor(100, 116, 139);
+      doc.setTextColor(71, 85, 105);
       doc.text(subtitle, 30, currentY);
       currentY += 15;
     }
 
     if (dateRange) {
+      doc.setFillColor(236, 253, 245);
+      doc.setDrawColor(16, 185, 129);
+      doc.roundedRect(30, currentY - 10, Math.min(260, pageWidth - 60), 17, 4, 4, 'FD');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
-      doc.setTextColor(15, 140, 74); // accent green
-      doc.text(`Period: ${dateRange}`, 30, currentY);
+      doc.setTextColor(4, 120, 87);
+      doc.text(`Period: ${dateRange}`, 38, currentY + 2);
       currentY += 16;
     }
 
@@ -138,23 +164,38 @@ export function exportToPdf({
       styles: {
         font: 'helvetica',
         fontSize: orientation === 'landscape' ? 8 : 7.5,
-        cellPadding: 4,
+        cellPadding: 4.5,
         overflow: 'linebreak',
         textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
       },
       headStyles: {
-        fillColor: [15, 28, 52],
+        fillColor: [13, 148, 136], // vibrant teal #0d9488
         textColor: [255, 255, 255],
         fontStyle: 'bold',
         halign: 'left',
       },
       footStyles: {
-        fillColor: [241, 245, 249],
-        textColor: [15, 23, 42],
+        fillColor: [204, 251, 241], // #ccfbf1 soft teal total band
+        textColor: [15, 118, 110],
         fontStyle: 'bold',
       },
       alternateRowStyles: {
-        fillColor: [248, 250, 252],
+        fillColor: [240, 253, 250], // subtle mint zebra row
+      },
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body') {
+          const textVal = String(hookData.cell.text?.[0] || '').trim().toUpperCase();
+          if (['SETTLED', 'APPROVED', 'PAID', 'ONLINE', 'UPI', 'COMPLETED'].includes(textVal)) {
+            hookData.cell.styles.textColor = [21, 128, 61];
+            hookData.cell.styles.fillColor = [220, 252, 231];
+            hookData.cell.styles.fontStyle = 'bold';
+          } else if (['PENDING', 'DUE', 'UNPAID'].includes(textVal)) {
+            hookData.cell.styles.textColor = [180, 83, 9];
+            hookData.cell.styles.fillColor = [254, 243, 199];
+            hookData.cell.styles.fontStyle = 'bold';
+          }
+        }
       },
       margin: { left: 30, right: 30 },
       didDrawPage: (dataObj) => {

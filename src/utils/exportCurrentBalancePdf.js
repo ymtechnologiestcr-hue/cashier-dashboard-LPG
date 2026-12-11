@@ -25,6 +25,20 @@ function formatTime(isoString) {
 /**
  * Export Current Balance and Line Items to a high-quality PDF.
  */
+function resolveBalanceAgencyName() {
+  try {
+    const raw = typeof window !== 'undefined' ? localStorage.getItem('cashier_auth_user') : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const name = parsed?.agency_name || parsed?.company_name || parsed?.agencyName;
+      if (name && String(name).trim()) return String(name).trim();
+    }
+  } catch {
+    // Ignore storage read error gracefully
+  }
+  return 'Gas Agency';
+}
+
 export async function exportCurrentBalancePdf({
   date,
   metrics = [],
@@ -59,19 +73,31 @@ export async function exportCurrentBalancePdf({
   const cashOutStr = cashOutMetric?.value || formatAmount(totalOutAmount);
   const currentStr = currentMetric?.value || 'Rs. 0';
 
-  let currentY = 16;
+  let currentY = 12;
 
-  // 1. Company / System Header
+  // 1. Vibrant Brand Header Banner
+  const resolvedAgencyName = resolveBalanceAgencyName();
+  doc.setFillColor(15, 118, 110);
+  doc.rect(margin, currentY, contentWidth, 14, 'F');
+  doc.setFillColor(16, 185, 129);
+  doc.rect(margin, currentY + 14, contentWidth, 1.5, 'F');
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('LPG CASHIER MANAGEMENT SYSTEM · FINANCIAL REPORT', margin, currentY);
-  currentY += 6;
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`${resolvedAgencyName.toUpperCase()} — CASHIER STATEMENT`, margin + 4, currentY + 9);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(209, 250, 229);
+  doc.text('FINANCIAL BALANCE REPORT', pageWidth - margin - 4, currentY + 9, { align: 'right' });
+
+  currentY += 22;
 
   // 2. Title & Date
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(15);
+  doc.setTextColor(15, 118, 110);
   doc.text(`${balanceTitle} · Line Items`, margin, currentY);
 
   const timestampStr = `Generated: ${new Date().toLocaleDateString('en-IN', {
@@ -136,13 +162,21 @@ export async function exportCurrentBalancePdf({
   cardData.forEach((card, index) => {
     const cardX = margin + index * (cardWidth + cardGap);
 
-    // Box background
-    doc.setFillColor(248, 250, 252);
+    // Colorful tinted box background + left accent bar
+    const bgMap = [
+      [239, 246, 255],
+      [236, 253, 245],
+      [254, 242, 242],
+      [240, 253, 250],
+    ];
+    const fillRgb = bgMap[index] || [248, 250, 252];
+    doc.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
     doc.roundedRect(cardX, currentY, cardWidth, cardHeight, 2, 2, 'F');
-    // Box border
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.3);
+    doc.setDrawColor(card.color[0], card.color[1], card.color[2]);
+    doc.setLineWidth(0.35);
     doc.roundedRect(cardX, currentY, cardWidth, cardHeight, 2, 2, 'S');
+    doc.setFillColor(card.color[0], card.color[1], card.color[2]);
+    doc.rect(cardX, currentY, 1.5, cardHeight, 'F');
 
     // Label
     doc.setFont('helvetica', 'bold');
@@ -309,7 +343,7 @@ export async function exportCurrentBalancePdf({
   const formulaBoxHeight = 16;
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(margin, currentY, contentWidth, formulaBoxHeight, 2, 2, 'F');
-  doc.setDrawColor(226, 232, 240);
+  doc.setDrawColor(16, 185, 129);
   doc.setLineWidth(0.4);
   doc.roundedRect(margin, currentY, contentWidth, formulaBoxHeight, 2, 2, 'S');
 
