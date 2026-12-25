@@ -1319,10 +1319,14 @@ function CashIn() {
                             allTxs.filter((t) =>
                               ['ONLINE', 'CARD', 'NET_BANKING'].includes(getMode(t))
                             );
+                          const creditTxs =
+                            currentItem?.creditTransactions ||
+                            allTxs.filter((t) => t.isCredit || getMode(t) === 'CREDIT');
 
                           const cashTotal = cashTxs.reduce((s, t) => s + (t.amount || 0), 0);
                           const upiTotal = upiTxs.reduce((s, t) => s + (t.amount || 0), 0);
                           const onlineTotal = onlineTxs.reduce((s, t) => s + (t.amount || 0), 0);
+                          const creditTotal = creditTxs.reduce((s, t) => s + (t.amount || 0), 0);
 
                           const displayTxs =
                             driverModalTab === 'cash'
@@ -1331,6 +1335,8 @@ function CashIn() {
                               ? upiTxs
                               : driverModalTab === 'online'
                               ? onlineTxs
+                              : driverModalTab === 'credit'
+                              ? creditTxs
                               : allTxs;
 
                           const modalTabs = [
@@ -1348,6 +1354,11 @@ function CashIn() {
                               id: 'online',
                               label: `🌐 Online Sales (${onlineTxs.length}) · ₹${onlineTotal.toLocaleString('en-IN')}`,
                               activeBg: '#0284c7',
+                            },
+                            {
+                              id: 'credit',
+                              label: `🧾 Credit Sales (${creditTxs.length}) · ₹${creditTotal.toLocaleString('en-IN')}`,
+                              activeBg: '#ea580c',
                             },
                             {
                               id: 'all',
@@ -1371,6 +1382,11 @@ function CashIn() {
                               totalLabel: 'Online Sales',
                               totalColor: '#0284c7',
                               emptyText: 'No online transactions for this driver.',
+                            },
+                            credit: {
+                              totalLabel: 'Credit Sales',
+                              totalColor: '#ea580c',
+                              emptyText: 'No credit transactions for this driver.',
                             },
                             all: {
                               totalLabel: 'All Sales',
@@ -1437,6 +1453,11 @@ function CashIn() {
                                   <span>🌐</span>
                                   <span>Showing <strong>Online sales only</strong>. Processed digitally via Payment Gateway / IOC Online — do NOT collect as cash from driver. Total: <strong>₹{onlineTotal.toLocaleString('en-IN')}</strong>.</span>
                                 </div>
+                              ) : driverModalTab === 'credit' ? (
+                                <div style={{ marginBottom: '12px', padding: '8px 14px', borderRadius: '6px', background: '#fff7ed', border: '1px solid #fed7aa', fontSize: '12px', color: '#c2410c', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span>🧾</span>
+                                  <span>Showing <strong>Credit sales only</strong>. Settle via Credit Sales tab — Total: <strong>₹{creditTotal.toLocaleString('en-IN')}</strong>.</span>
+                                </div>
                               ) : null}
 
                               <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
@@ -1469,6 +1490,8 @@ function CashIn() {
                                             ? { backgroundColor: '#dcfce7', color: '#15803d' }
                                             : modeUpper === 'UPI'
                                             ? { backgroundColor: '#ede9fe', color: '#6d28d9' }
+                                            : modeUpper === 'CREDIT' || tx.isCredit
+                                            ? { backgroundColor: '#ffedd5', color: '#c2410c' }
                                             : { backgroundColor: '#e0f2fe', color: '#0369a1' };
 
                                         return (

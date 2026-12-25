@@ -122,6 +122,12 @@ export async function getTodayOfficeExpenses(range = {}) {
   return fetchJson(`${API_BASE}/cashier/office-expenses/today${buildRangeQuery(range)}`);
 }
 
+export async function deleteOfficeExpense(expenseId) {
+  return fetchJson(`${API_BASE}/cashier/office-expenses/${expenseId}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function getCashOutExpenseRequests(range = {}) {
   return fetchJson(`${API_BASE}/cashier/expense-requests${buildRangeQuery(range)}`);
 }
@@ -271,6 +277,65 @@ export async function settleCashierCreditSale(saleId, payload) {
 
 export async function getCashierCreditSalePaymentHistory(saleId) {
   return fetchJson(`${API_BASE}/cashier/credit-sales/${saleId}/history`);
+}
+
+// Req 3: Cashier Purchases (Driver + Office + Credit Settlement)
+export async function getCashierPurchaseCatalog() {
+  return fetchJson(`${API_BASE}/cashier/purchases/catalog`);
+}
+
+export async function getCashierDriverPurchases(range = {}, status = 'ALL') {
+  const query = buildReportQuery({ ...range, status });
+  return fetchJson(`${API_BASE}/cashier/purchases/driver${query}`);
+}
+
+export async function settleCashierDriverPurchase(loadId, payload) {
+  return fetchJson(`${API_BASE}/cashier/purchases/driver/${loadId}/settle`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getCashierOfficePurchases(range = {}, status = 'ALL') {
+  const query = buildReportQuery({ ...range, status });
+  return fetchJson(`${API_BASE}/cashier/purchases/office${query}`);
+}
+
+export async function createCashierOfficePurchase(payload) {
+  return fetchJson(`${API_BASE}/cashier/purchases/office`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function settleCashierPurchaseCredit(payload) {
+  return fetchJson(`${API_BASE}/cashier/purchases/credit/settle`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getCashierPurchaseCreditHistory(sourceType, referenceId) {
+  return fetchJson(`${API_BASE}/cashier/purchases/credit/${sourceType}/${referenceId}/history`);
+}
+
+// Req 11: Deposits Report
+export async function getCashierDepositsReport(params = {}) {
+  const query = buildReportQuery(params);
+  return fetchJson(`${API_BASE}/cashier/reports/deposits${query}`);
+}
+
+// Req 13: Online Sales Bulk Reconciliation
+export async function getCashierOnlineSales(range = {}) {
+  const query = buildReportQuery(range);
+  return fetchJson(`${API_BASE}/cashier/online-sales${query}`);
+}
+
+export async function reconcileCashierOnlineSales(payload) {
+  return fetchJson(`${API_BASE}/cashier/online-sales/reconcile`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 function buildReportQuery(params = {}) {

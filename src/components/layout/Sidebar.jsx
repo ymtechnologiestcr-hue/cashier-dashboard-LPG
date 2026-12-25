@@ -21,7 +21,8 @@ const navItems = [
   { label: 'Opening Cash', path: '/opening-cash', icon: 'notebook' },
   { label: 'Cash In', path: '/cash-in', icon: 'cashIn' },
   { label: 'Cash Out', path: '/cash-out', icon: 'cashOut' },
-  { label: 'Live Position', path: '/live-position', icon: 'location' },
+  { label: 'Purchases', path: '/purchases', icon: 'purchases' },
+  { label: 'Online / Credit Sales', path: '/online-credit-sales', icon: 'payments' },
   // { label: 'Other Payments', path: '/other-payments', icon: 'payments' },
   { label: 'Closing', path: '/closing', icon: 'lock' },
   { label: 'Reports', path: '/reports', icon: 'chart' },
@@ -66,6 +67,13 @@ const iconMap = {
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect width="20" height="14" x="2" y="5" rx="2"></rect>
       <line x1="2" x2="22" y1="10" y2="10"></line>
+    </svg>
+  ),
+  purchases: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+      <path d="M3 6h18"></path>
+      <path d="M16 10a4 4 0 0 1-8 0"></path>
     </svg>
   ),
   lock: (
