@@ -6,6 +6,7 @@ import TotalCollectionReport from '../components/reports/TotalCollectionReport';
 import ExpensesReport from '../components/reports/ExpensesReport';
 import ConsolidatedCashReport from '../components/reports/ConsolidatedCashReport';
 import ClosingCashReport from '../components/reports/ClosingCashReport';
+import DepositsReport from '../components/reports/DepositsReport';
 
 const reportModules = [
   {
@@ -37,6 +38,12 @@ const reportModules = [
     name: 'Closing Cash with Denomination',
     icon: '💵',
     desc: 'Physical currency denomination count, reconciliation & closing history',
+  },
+  {
+    id: 'deposits',
+    name: 'Deposits Report',
+    icon: '🏦',
+    desc: 'Deposit In (New Connection) & Deposit Out (Transfer) tracking',
   },
 ];
 
@@ -81,6 +88,7 @@ export default function Reports() {
             {currentTab === 'expenses' && <ExpensesReport />}
             {currentTab === 'consolidated' && <ConsolidatedCashReport />}
             {currentTab === 'closing' && <ClosingCashReport />}
+            {currentTab === 'deposits' && <DepositsReport />}
           </section>
         </main>
       </div>

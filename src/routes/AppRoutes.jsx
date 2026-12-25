@@ -4,6 +4,8 @@ import OpeningCash from '../pages/OpeningCash';
 import CashIn from '../pages/CashIn';
 import CashOut from '../pages/CashOut';
 import LivePosition from '../pages/LivePosition';
+import Purchases from '../pages/Purchases';
+import OnlineCreditSales from '../pages/OnlineCreditSales';
 import OtherPayments from '../pages/OtherPayments';
 import Closing from '../pages/Closing';
 import Reports from '../pages/Reports';
@@ -70,10 +72,26 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/purchases"
+        element={
+          <RequireCashier>
+            <Purchases />
+          </RequireCashier>
+        }
+      />
+      <Route
+        path="/online-credit-sales"
+        element={
+          <RequireCashier>
+            <OnlineCreditSales />
+          </RequireCashier>
+        }
+      />
+      <Route
         path="/live-position"
         element={
           <RequireCashier>
-            <LivePosition />
+            <Navigate to="/online-credit-sales" replace />
           </RequireCashier>
         }
       />
