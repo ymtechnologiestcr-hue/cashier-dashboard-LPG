@@ -1,3 +1,4 @@
+import './Invoice.css';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import Header from '../components/layout/Header';
@@ -83,7 +84,6 @@ export default function OnlineCreditSales() {
         reconciliation_date: reconDate,
         period_start: dateRange?.startDate || reconDate,
         period_end: dateRange?.endDate || reconDate,
-        expected_amount: onlineData.summary?.expectedTotal || 0,
         received_amount: Number(receivedAmount),
         reference_no: referenceNo.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -259,13 +259,13 @@ export default function OnlineCreditSales() {
 
           <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
             <h3 style={{ marginTop: 0 }}>Online Sales Entries ({(onlineData.sales || []).length})</h3>
-            <table className="table" style={{ width: '100%' }}>
+            <table className="table invoice-table" style={{ width: '100%' }}>
               <thead>
-                <tr><th>Date</th><th>Booking #</th><th>Customer</th><th>Consumer #</th><th>Driver</th><th>Items</th><th>Amount</th></tr>
+                <tr><th>Date</th><th>Booking #</th><th>Customer</th><th>Consumer #</th><th>Driver</th><th>Items</th><th>Cylinder (₹)</th><th>Transport incl. tax (₹)</th><th>Expected from IOC</th></tr>
               </thead>
               <tbody>
                 {!(onlineData.sales || []).length ? (
-                  <tr><td colSpan={7} style={{ textAlign: 'center', padding: '16px' }}>No online sales in this range.</td></tr>
+                  <tr><td colSpan={9} style={{ textAlign: 'center', padding: '16px' }}>No online sales in this range.</td></tr>
                 ) : onlineData.sales.map((s) => (
                   <tr key={s.id}>
                     <td>{s.saleDate}</td>
@@ -274,6 +274,11 @@ export default function OnlineCreditSales() {
                     <td>{s.consumerNumber}</td>
                     <td>{s.driverName}</td>
                     <td>{s.itemsSummary}</td>
+                    <td>{s.cylinderAmount == null ? '—' : formatCurrency(s.cylinderAmount)}</td>
+                    <td>
+                      {formatCurrency(Number(s.transportationCharge || 0) + Number(s.transportationTax || 0))}
+                      {s.transportationCash && <div><small>Cash with driver</small></div>}
+                    </td>
                     <td><strong>{formatCurrency(s.totalAmount)}</strong></td>
                   </tr>
                 ))}
