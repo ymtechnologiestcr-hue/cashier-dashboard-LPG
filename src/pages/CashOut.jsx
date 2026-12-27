@@ -431,7 +431,7 @@ function CashOut() {
                   Available Cash Drawer: <strong style={{ color: '#0f766e' }}>{availableCash === null ? '—' : formatCurrency(availableCash)}</strong>
                   {expenseSummary.pendingApprovals > 0 ? (
                     <span style={{ marginLeft: '12px', color: '#dc2626', fontWeight: 600 }}>
-                      · {expenseSummary.pendingApprovals} Pending Agent Approval{expenseSummary.pendingApprovals === 1 ? '' : 's'}
+                      · {expenseSummary.pendingApprovals} Pending Expense Approval{expenseSummary.pendingApprovals === 1 ? '' : 's'}
                     </span>
                   ) : null}
                 </p>
@@ -457,7 +457,7 @@ function CashOut() {
               <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#ede9fe', color: '#6d28d9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px' }}>👥</div>
                 <div>
-                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Delivery Agent Expenses</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Agent &amp; Godown Expenses</div>
                   <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>{formatCurrency(kpis.deliveryAgentTotal)}</div>
                 </div>
               </div>
@@ -506,7 +506,7 @@ function CashOut() {
                         gap: '6px',
                       }}
                     >
-                      {cat}
+                      {isDeliveryAgentCategory(cat) ? 'Agent & Godown Expenses' : cat}
                       {showBadge ? (
                         <span style={{
                           padding: '1px 6px',
@@ -529,7 +529,7 @@ function CashOut() {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
                     <div>
-                      <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>Delivery Agent Expense Approvals</h2>
+                      <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>Agent &amp; Godown Expense Approvals</h2>
                       <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>Review bills &amp; odometer readings, then approve &amp; pay or reject.</p>
                     </div>
                   </div>
@@ -542,7 +542,9 @@ function CashOut() {
                             <div className="expense-details">
                               <strong>{expense.createdByName}</strong>
                               <p>{expense.category} · {formatTimeAgo(expense.createdAt)}</p>
-                              <p>{formatOdometerRange(expense.startOdometerReading, expense.endOdometerReading)}</p>
+                              <p>{expense.createdByRole === 'GODOWN_MANAGER'
+                                ? 'Godown Manager'
+                                : formatOdometerRange(expense.startOdometerReading, expense.endOdometerReading)}</p>
                             </div>
                           </div>
                           <div className="expense-right">
@@ -568,7 +570,7 @@ function CashOut() {
                         </div>
                       ))
                     ) : (
-                      <div className="expense-item expense-item-empty">No pending delivery agent expense requests</div>
+                      <div className="expense-item expense-item-empty">No pending expense requests</div>
                     )}
                   </div>
                 </div>

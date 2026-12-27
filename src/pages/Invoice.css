@@ -1,0 +1,60 @@
+.invoice-dialog {
+  width: min(640px, 95vw);
+  max-height: 90vh;
+  margin: auto;
+  background: #fff;
+  color: #0f172a;
+  border: none;
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 18px 70px #091b3130;
+}
+.invoice-dialog::backdrop { background: #091b3180; }
+.invoice-content { padding: clamp(16px, 4vw, 26px); }
+.invoice-dialog form { grid-template-columns: minmax(0, 1fr); }
+.invoice-dialog .form-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.invoice-dialog .form-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  color: inherit;
+  background: white;
+}
+.invoice-dialog .form-input:read-only:not(select) {
+  background: #f1f5f9;
+  font-weight: 700;
+}
+.invoice-table, .invoice-dialog table { border-collapse: collapse; font-size: 13px; }
+.invoice-table :is(th, td), .invoice-dialog :is(th, td) {
+  padding: 10px 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid #e2e8f0;
+}
+.invoice-table th, .invoice-dialog th {
+  background: #f1f5f9;
+  color: #475569;
+  font-weight: 600;
+}
+.invoice-dialog :is(th, td):last-child { text-align: right; }
+.invoice-dialog button, .invoice-table button {
+  cursor: pointer;
+  background: #091b31;
+  border: 1px solid #091b31;
+  border-radius: 8px;
+  font-weight: 600;
+  color: white;
+  padding: 10px 15px;
+}
+.invoice-dialog button.btn-secondary { color: #334155; border-color: #cbd5e1; background: #fff; }
+.invoice-dialog button:disabled { cursor: wait; opacity: .65; }

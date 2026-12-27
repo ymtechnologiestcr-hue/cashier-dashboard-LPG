@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './Invoice.css';
 import { toast } from 'sonner';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
@@ -31,7 +32,16 @@ export default function Purchases() {
 
   // Driver purchase settlement modal state
   const [driverTarget, setDriverTarget] = useState(null);
-  const [drvAmount, setDrvAmount] = useState('');
+  const dialog = useRef(null);
+  useEffect(() => {
+    if (driverTarget) dialog.current?.showModal();
+  }, [driverTarget]);
+  const [legacyAmount, setLegacyAmount] = useState('');
+  const [lineAmounts, setLineAmounts] = useState({});
+  const driverItems = driverTarget?.items || [];
+  const drvAmount = driverItems.length
+    ? (driverItems.reduce((sum, item) => sum + Math.round(Number(lineAmounts[item.id] || 0) * 100), 0) / 100).toFixed(2)
+    : legacyAmount;
   const [drvTaxable, setDrvTaxable] = useState('');
   const [drvGst, setDrvGst] = useState('');
   const [drvMode, setDrvMode] = useState('CASH');
@@ -151,7 +161,11 @@ export default function Purchases() {
 
   const handleOpenDriverSettle = (item) => {
     setDriverTarget(item);
-    setDrvAmount(item.invoiceAmount !== null ? String(item.invoiceAmount) : '');
+    setLegacyAmount(item.invoiceAmount !== null ? String(item.invoiceAmount) : '');
+    const lines = item.items || [];
+    setLineAmounts(Object.fromEntries(lines.map(line => [
+      line.id, line.amount ?? (lines.length === 1 ? item.invoiceAmount : null) ?? '',
+    ])));
     setDrvTaxable(item.taxableValue !== null ? String(item.taxableValue) : '');
     setDrvGst(item.gstAmount !== null ? String(item.gstAmount) : '');
     setDrvMode(item.settlementMode || 'CASH');
@@ -169,6 +183,9 @@ export default function Purchases() {
     try {
       const res = await settleCashierDriverPurchase(driverTarget.id, {
         invoice_amount: Number(drvAmount),
+        items: driverItems.length ? driverItems.map(({ id, quantity }) => ({
+          id, quantity, amount: Number(lineAmounts[id]),
+        })) : undefined,
         taxable_value: drvTaxable !== '' ? Number(drvTaxable) : undefined,
         gst_amount: drvGst !== '' ? Number(drvGst) : undefined,
         settlement_mode: drvMode,
@@ -344,7 +361,7 @@ export default function Purchases() {
       {!loading && activeTab === 'driver' && (
         <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
           <h3 style={{ marginTop: 0 }}>Driver Submitted Purchase Invoices</h3>
-          <table className="table" style={{ width: '100%' }}>
+          <table className="table invoice-table" style={{ width: '100%' }}>
             <thead>
               <tr>
                 <th>Load / Trip</th>
@@ -364,7 +381,9 @@ export default function Purchases() {
                 <tr key={item.id}>
                   <td><strong>{item.loadLabel}</strong><br /><small>{item.tripLabel}</small></td>
                   <td>{item.driverName}</td>
-                  <td>{item.itemsSummary}</td>
+                  <td>{item.items?.some(line => line.amount != null)
+                    ? item.items.map(line => <div key={line.id}>{line.name} × {line.quantity} · {formatCurrency(line.amount)} ({formatCurrency(line.rate)}/unit)</div>)
+                    : item.itemsSummary}</td>
                   <td>
                     {item.invoiceNumber}
                     {item.invoiceUrl && (
@@ -576,16 +595,40 @@ export default function Purchases() {
 
       {/* Driver Purchase Amount Modal */}
       {driverTarget && (
-        <div className="modal-overlay" onClick={() => !drvSaving && setDriverTarget(null)}>
-          <div className="modal-card" style={{ maxWidth: '480px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Enter Driver Purchase Amount — {driverTarget.loadLabel}</h3>
+        <dialog ref={dialog} className="invoice-dialog" aria-labelledby="invoice-heading"
+          onCancel={e => drvSaving ? e.preventDefault() : setDriverTarget(null)}
+          onClick={e => { if (!drvSaving && e.target === e.currentTarget) setDriverTarget(null); }}>
+          <div className="invoice-content">
+            <h3 id="invoice-heading" style={{ marginTop: 0 }}>Purchase amounts · {driverTarget.loadLabel}</h3>
             <p style={{ fontSize: '13px', color: '#475569' }}>
-              {driverTarget.driverName} • {driverTarget.itemsSummary}
+              {driverTarget.driverName} · Invoice {driverTarget.invoiceNumber}
             </p>
             <form onSubmit={handleSaveDriverSettle} style={{ display: 'grid', gap: '10px' }}>
+              {driverItems.length > 0 && (
+                <div style={{ overflowX: 'auto' }}>
+                  {driverTarget.invoiceAmount != null && driverItems.every(item => item.amount == null) && (
+                    <p>Previous invoice total {formatCurrency(driverTarget.invoiceAmount)}. Enter the breakdown below.</p>
+                  )}
+                  <table className="table" style={{ width: '100%' }}>
+                    <thead><tr><th>Item</th><th>Qty</th><th>Amount (₹)</th><th>Rate (₹/unit)</th></tr></thead>
+                    <tbody>{driverItems.map(item => (
+                      <tr key={item.id}>
+                        <td>{item.name}</td><td>{item.quantity}</td>
+                        <td><input type="number" min="0" step="0.01" required className="form-input"
+                          aria-label={`Amount for ${item.name}`} style={{ minWidth: 100 }}
+                          value={lineAmounts[item.id] ?? ''}
+                          onChange={e => setLineAmounts({ ...lineAmounts, [item.id]: e.target.value })} /></td>
+                        <td>{lineAmounts[item.id] !== '' && item.quantity > 0
+                          ? formatCurrency(Number(lineAmounts[item.id]) / item.quantity) : '—'}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
               <div>
-                <label className="form-label">Total Purchase Amount (₹) *</label>
-                <input type="number" step="0.01" min="0.01" className="form-input" value={drvAmount} onChange={(e) => setDrvAmount(e.target.value)} required />
+                <label className="form-label" htmlFor="driver-invoice-total">Total Purchase Amount (₹)</label>
+                <input id="driver-invoice-total" type="number" step="0.01" min="0.01" className="form-input"
+                  readOnly={driverItems.length > 0} value={drvAmount} onChange={e => setLegacyAmount(e.target.value)} required />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
@@ -610,12 +653,12 @@ export default function Purchases() {
                 <input className="form-input" value={drvRemarks} onChange={(e) => setDrvRemarks(e.target.value)} />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
-                <button type="button" className="btn-secondary" onClick={() => setDriverTarget(null)}>Cancel</button>
+                <button type="button" className="btn-secondary" disabled={drvSaving} onClick={() => setDriverTarget(null)}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={drvSaving}>{drvSaving ? 'Saving...' : 'Save Settlement'}</button>
               </div>
             </form>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Credit Settlement Modal */}
