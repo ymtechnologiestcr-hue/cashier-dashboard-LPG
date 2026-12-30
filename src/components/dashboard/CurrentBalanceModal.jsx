@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import './CurrentBalanceModal.css';
 import { getCashFlowEntries } from '../../services/cashierApi';
-import { exportCurrentBalancePdf } from '../../utils/exportCurrentBalancePdf';
 import { toast } from 'sonner';
 
 function CurrentBalanceModal({ date, metrics, onClose }) {
@@ -58,9 +57,24 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
     return mode?.toLowerCase() === 'cash' ? 'cash' : '';
   };
 
+  const formatEntryType = (entry) => {
+    if (entry.expense_name || entry.type_label) return entry.expense_name || entry.type_label;
+    const map = {
+      DRIVER_PURCHASE: 'Driver Purchase',
+      OFFICE_PURCHASE: 'Office Purchase',
+      PURCHASE_CREDIT_PAYMENT: 'Credit Settlement',
+      PURCHASE_RETURN: 'Purchase Return',
+      PURCHASE_RETURN_SETTLEMENT: 'Return Credit Settlement',
+      DRIVER_PURCHASE_EXPENSE: 'Driver Expense',
+      OFFICE_EXPENSE: 'Office Expense',
+    };
+    return map[entry.type] || entry.category || entry.type;
+  };
+
   const handleExport = async () => {
     try {
       setIsExporting(true);
+      const { exportCurrentBalancePdf } = await import('../../utils/exportCurrentBalancePdf');
       await exportCurrentBalancePdf({
         date,
         metrics,
@@ -187,7 +201,7 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                             </td>
                             <td className="col-type">
                               <span style={{ fontWeight: 600, color: '#0052cc' }}>
-                                {entry.expense_name || entry.type_label || entry.type}
+                                {formatEntryType(entry)}
                               </span>
                               {entry.description && entry.description !== (entry.expense_name || entry.type) && (
                                 <div style={{ fontSize: '11px', color: '#64748b' }}>{entry.description}</div>
@@ -252,7 +266,7 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                             <td className="col-type">
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                                 <span style={{ fontWeight: 600, color: '#b91c1c' }}>
-                                  {entry.expense_name || entry.category || entry.type_label || entry.type}
+                                  {formatEntryType(entry)}
                                 </span>
                                 {entry.description && entry.description !== (entry.expense_name || entry.category) && (
                                   <span style={{ fontSize: '11px', color: '#64748b' }}>

@@ -296,6 +296,18 @@ export async function settleCashierDriverPurchase(loadId, payload) {
   });
 }
 
+export async function getCashierPurchaseReturns(range = {}, status = 'ALL') {
+  const query = buildReportQuery({ ...range, status });
+  return fetchJson(`${API_BASE}/cashier/purchases/return${query}`);
+}
+
+export async function settleCashierPurchaseReturn(loadId, payload) {
+  return fetchJson(`${API_BASE}/cashier/purchases/return/${loadId}/settle`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getCashierOfficePurchases(range = {}, status = 'ALL') {
   const query = buildReportQuery({ ...range, status });
   return fetchJson(`${API_BASE}/cashier/purchases/office${query}`);

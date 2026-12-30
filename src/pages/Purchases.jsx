@@ -1,52 +1,46 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import './Invoice.css';
+import './Purchases.css';
 import { toast } from 'sonner';
 import Header from '../components/layout/Header';
 import Sidebar from '../components/layout/Sidebar';
+import PurchaseEntryModal from '../components/purchases/PurchaseEntryModal';
 import {
   createCashierOfficePurchase,
   getCashierDriverPurchases,
   getCashierOfficePurchases,
   getCashierPurchaseCatalog,
   getCashierPurchaseCreditHistory,
+  getCashierPurchaseReturns,
   settleCashierDriverPurchase,
   settleCashierPurchaseCredit,
+  settleCashierPurchaseReturn,
 } from '../services/cashierApi';
 
 const formatCurrency = (val) =>
   `₹${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+};
 
 export default function Purchases() {
   const [dateRange, setDateRange] = useState(() => {
     const today = todayIso();
     return { startDate: today, endDate: today };
   });
-  const [activeTab, setActiveTab] = useState('driver'); // 'driver' | 'office' | 'credit'
+  const [activeTab, setActiveTab] = useState('driver'); // 'driver' | 'return' | 'office' | 'credit'
   const [loading, setLoading] = useState(false);
 
   const [catalog, setCatalog] = useState([]);
   const [driverPurchases, setDriverPurchases] = useState([]);
+  const [returnPurchases, setReturnPurchases] = useState([]);
   const [officePurchases, setOfficePurchases] = useState([]);
 
-  // Driver purchase settlement modal state
-  const [driverTarget, setDriverTarget] = useState(null);
-  const dialog = useRef(null);
-  useEffect(() => {
-    if (driverTarget) dialog.current?.showModal();
-  }, [driverTarget]);
-  const [legacyAmount, setLegacyAmount] = useState('');
-  const [lineAmounts, setLineAmounts] = useState({});
-  const driverItems = driverTarget?.items || [];
-  const drvAmount = driverItems.length
-    ? (driverItems.reduce((sum, item) => sum + Math.round(Number(lineAmounts[item.id] || 0) * 100), 0) / 100).toFixed(2)
-    : legacyAmount;
-  const [drvTaxable, setDrvTaxable] = useState('');
-  const [drvGst, setDrvGst] = useState('');
-  const [drvMode, setDrvMode] = useState('CASH');
-  const [drvRemarks, setDrvRemarks] = useState('');
-  const [drvSaving, setDrvSaving] = useState(false);
+  // Reusable Purchase Entry modal state (driver purchase & purchase return)
+  const [entryModal, setEntryModal] = useState(null); // { mode: 'driver' | 'return', target }
+  const [entrySaving, setEntrySaving] = useState(false);
 
   // Office purchase form state
   const [partyName, setPartyName] = useState('');
@@ -80,13 +74,15 @@ export default function Purchases() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [catRes, drvRes, offRes] = await Promise.all([
+      const [catRes, drvRes, retRes, offRes] = await Promise.all([
         getCashierPurchaseCatalog(),
         getCashierDriverPurchases(dateRange),
+        getCashierPurchaseReturns(dateRange),
         getCashierOfficePurchases(dateRange),
       ]);
       setCatalog(catRes?.data || []);
       setDriverPurchases(drvRes?.data || []);
+      setReturnPurchases(retRes?.data || []);
       setOfficePurchases(offRes?.data || []);
     } catch (err) {
       toast.error(err.message || 'Failed to load purchases');
@@ -142,62 +138,71 @@ export default function Purchases() {
         status: p.settlementStatus,
         date: p.purchaseDate ? String(p.purchaseDate).slice(0, 10) : '-',
       }));
-    return [...drv, ...off];
-  }, [driverPurchases, officePurchases]);
+    const ret = returnPurchases
+      .filter((p) => p.invoiceAmount !== null && p.pendingAmount > 0 && p.settlementMode === 'CREDIT')
+      .map((p) => ({
+        key: `RETURN-${p.id}`,
+        sourceType: 'RETURN',
+        referenceId: p.id,
+        label: `${p.loadLabel} (${p.driverName})`,
+        party: p.driverName,
+        invoice: p.invoiceNumber || p.ervNumber || '-',
+        items: p.itemsSummary,
+        total: p.invoiceAmount,
+        paid: p.amountPaid,
+        pending: p.pendingAmount,
+        status: p.settlementStatus,
+        date: p.createdAt ? String(p.createdAt).slice(0, 10) : '-',
+      }));
+    return [...drv, ...off, ...ret];
+  }, [driverPurchases, officePurchases, returnPurchases]);
 
   const summary = useMemo(() => {
     const driverPendingCount = driverPurchases.filter((d) => d.invoiceAmount === null).length;
     const officeTotal = officePurchases.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const creditPendingTotal = creditItems.reduce((s, c) => s + Number(c.pending || 0), 0);
     const settledCashBank =
-      driverPurchases
-        .filter((d) => d.settlementMode === 'CASH' || d.settlementMode === 'BANK')
-        .reduce((s, d) => s + Number(d.invoiceAmount || 0), 0) +
-      officePurchases
-        .filter((o) => o.settlementMode === 'CASH' || o.settlementMode === 'BANK')
-        .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+      driverPurchases.reduce(
+        (s, d) =>
+          s +
+          (d.settlementMode === 'CASH' || d.settlementMode === 'BANK'
+            ? Number(d.invoiceAmount || 0)
+            : Number(d.amountPaid || 0)),
+        0
+      ) +
+      officePurchases.reduce(
+        (s, o) =>
+          s +
+          (o.settlementMode === 'CASH' || o.settlementMode === 'BANK'
+            ? Number(o.totalAmount || 0)
+            : Number(o.amountPaid || 0)),
+        0
+      );
     return { driverPendingCount, officeTotal, creditPendingTotal, settledCashBank };
   }, [driverPurchases, officePurchases, creditItems]);
 
-  const handleOpenDriverSettle = (item) => {
-    setDriverTarget(item);
-    setLegacyAmount(item.invoiceAmount !== null ? String(item.invoiceAmount) : '');
-    const lines = item.items || [];
-    setLineAmounts(Object.fromEntries(lines.map(line => [
-      line.id, line.amount ?? (lines.length === 1 ? item.invoiceAmount : null) ?? '',
-    ])));
-    setDrvTaxable(item.taxableValue !== null ? String(item.taxableValue) : '');
-    setDrvGst(item.gstAmount !== null ? String(item.gstAmount) : '');
-    setDrvMode(item.settlementMode || 'CASH');
-    setDrvRemarks(item.cashierRemarks || '');
+  const handleOpenEntryModal = (mode, item) => {
+    setEntryModal({ mode, target: item });
   };
 
-  const handleSaveDriverSettle = async (e) => {
-    e.preventDefault();
-    if (!driverTarget) return;
-    if (!Number(drvAmount) || Number(drvAmount) <= 0) {
-      toast.error('Please enter a valid purchase amount');
-      return;
-    }
-    setDrvSaving(true);
+  const handleConfirmEntryModal = async (payload) => {
+    if (!entryModal?.target) return;
+    setEntrySaving(true);
     try {
-      const res = await settleCashierDriverPurchase(driverTarget.id, {
-        invoice_amount: Number(drvAmount),
-        items: driverItems.length ? driverItems.map(({ id, quantity }) => ({
-          id, quantity, amount: Number(lineAmounts[id]),
-        })) : undefined,
-        taxable_value: drvTaxable !== '' ? Number(drvTaxable) : undefined,
-        gst_amount: drvGst !== '' ? Number(drvGst) : undefined,
-        settlement_mode: drvMode,
-        cashier_remarks: drvRemarks,
-      });
-      toast.success(res?.message || 'Driver purchase updated');
-      setDriverTarget(null);
+      const res =
+        entryModal.mode === 'return'
+          ? await settleCashierPurchaseReturn(entryModal.target.id, payload)
+          : await settleCashierDriverPurchase(entryModal.target.id, payload);
+      toast.success(
+        res?.message ||
+          (entryModal.mode === 'return' ? 'Purchase return updated' : 'Driver purchase updated')
+      );
+      setEntryModal(null);
       await loadAll();
     } catch (err) {
-      toast.error(err.message || 'Failed to save driver purchase');
+      toast.error(err.message || 'Failed to save entry');
     } finally {
-      setDrvSaving(false);
+      setEntrySaving(false);
     }
   };
 
@@ -301,435 +306,506 @@ export default function Purchases() {
     }
   };
 
+  const statusPillClass = (status) => {
+    const s = String(status || '').toUpperCase();
+    if (s === 'SETTLED') return 'settled';
+    if (s === 'PARTIAL') return 'partial';
+    return 'pending';
+  };
+
   return (
     <div className="app-shell">
       <Sidebar />
       <div className="page-content">
         <Header dateRange={dateRange} onApplyRange={setDateRange} />
-        <main className="page-main">
-          <div style={{ marginBottom: '16px' }}>
-            <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#0f172a' }}>Purchases</h1>
-            <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#64748b' }}>
-              Manage driver purchase invoices, office purchases, GST &amp; credit settlements
-            </p>
-          </div>
-      {/* KPI Cards */}
-      <div className="metrics-grid" style={{ marginBottom: '20px' }}>
-        <div className="metric-card">
-          <div className="metric-label">Driver Invoices Awaiting Amount</div>
-          <div className="metric-value">{summary.driverPendingCount}</div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-label">Office Purchases (Range)</div>
-          <div className="metric-value">{formatCurrency(summary.officeTotal)}</div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-label">Pending Credit Payable</div>
-          <div className="metric-value" style={{ color: '#c2410c' }}>
-            {formatCurrency(summary.creditPendingTotal)}
-          </div>
-        </div>
-        <div className="metric-card">
-          <div className="metric-label">Settled (Cash / Bank)</div>
-          <div className="metric-value" style={{ color: '#15803d' }}>
-            {formatCurrency(summary.settledCashBank)}
-          </div>
-        </div>
-      </div>
+        <main className="page-main pur-page">
+          <div className="pur-header-bar">
+            <div className="pur-heading-block">
+              <h1>Purchases</h1>
+              <p>Manage driver purchase invoices, office purchases, GST &amp; credit settlements</p>
+            </div>
 
-      {/* Sub-Tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
-        {[
-          { key: 'driver', label: `Driver Purchases (${driverPurchases.length})` },
-          { key: 'office', label: `Office Purchases (${officePurchases.length})` },
-          { key: 'credit', label: `Credit Settlements (${creditItems.length})` },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={activeTab === t.key ? 'btn-primary' : 'btn-secondary'}
-            onClick={() => setActiveTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {loading && <div className="card" style={{ padding: '18px' }}>Loading purchases...</div>}
-
-      {/* Driver Purchases Tab */}
-      {!loading && activeTab === 'driver' && (
-        <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
-          <h3 style={{ marginTop: 0 }}>Driver Submitted Purchase Invoices</h3>
-          <table className="table invoice-table" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>Load / Trip</th>
-                <th>Driver</th>
-                <th>Items</th>
-                <th>Invoice #</th>
-                <th>Amount (₹)</th>
-                <th>Mode</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!driverPurchases.length ? (
-                <tr><td colSpan={8} style={{ textAlign: 'center', padding: '18px' }}>No driver purchase loads found for this range.</td></tr>
-              ) : driverPurchases.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.loadLabel}</strong><br /><small>{item.tripLabel}</small></td>
-                  <td>{item.driverName}</td>
-                  <td>{item.items?.some(line => line.amount != null)
-                    ? item.items.map(line => <div key={line.id}>{line.name} × {line.quantity} · {formatCurrency(line.amount)} ({formatCurrency(line.rate)}/unit)</div>)
-                    : item.itemsSummary}</td>
-                  <td>
-                    {item.invoiceNumber}
-                    {item.invoiceUrl && (
-                      <>
-                        <br />
-                        <a href={item.invoiceUrl} target="_blank" rel="noreferrer" style={{ fontSize: '12px' }}>
-                          View Invoice
-                        </a>
-                      </>
-                    )}
-                  </td>
-                  <td>{item.invoiceAmount !== null ? formatCurrency(item.invoiceAmount) : <em>Not Entered</em>}</td>
-                  <td>{item.settlementMode || '-'}</td>
-                  <td>{item.settlementStatus}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      style={{ padding: '6px 10px', fontSize: '12px' }}
-                      onClick={() => handleOpenDriverSettle(item)}
-                    >
-                      {item.invoiceAmount === null ? 'Enter Amount' : 'Update'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Office Purchases Tab */}
-      {!loading && activeTab === 'office' && (
-        <div style={{ display: 'grid', gap: '16px' }}>
-          <form className="card" style={{ padding: '18px' }} onSubmit={handleCreateOfficePurchase}>
-            <h3 style={{ marginTop: 0 }}>New Office Purchase Entry</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
-              <div>
-                <label className="form-label">Party Name *</label>
-                <input className="form-input" value={partyName} onChange={(e) => setPartyName(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">Invoice Number</label>
-                <input className="form-input" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
-              </div>
-              <div>
-                <label className="form-label">Stock Management Item (Category)</label>
-                <select
-                  className="form-input"
-                  value={selectedProductId}
-                  onChange={(e) => handleSelectCatalogProduct(e.target.value)}
+            <div className="pur-tabs" role="tablist" aria-label="Purchase sections">
+              {[
+                { key: 'driver', label: 'Driver Purchases', count: driverPurchases.length },
+                { key: 'return', label: 'Purchase Return', count: returnPurchases.length },
+                { key: 'office', label: 'Office Purchases', count: officePurchases.length },
+                { key: 'credit', label: 'Credit Settlements', count: creditItems.length },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === t.key}
+                  className={`pur-tab ${activeTab === t.key ? 'active' : ''}`}
+                  onClick={() => setActiveTab(t.key)}
                 >
-                  <option value="">-- Select Stock Item / Custom --</option>
-                  {catalog.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.categoryName} - {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="form-label">Item Name *</label>
-                <input className="form-input" value={customItemName} onChange={(e) => setCustomItemName(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">Category</label>
-                <input className="form-input" value={customCategoryName} onChange={(e) => setCustomCategoryName(e.target.value)} placeholder="e.g. NFRA" />
-              </div>
-              <div>
-                <label className="form-label">Rate (₹) *</label>
-                <input type="number" step="0.01" min="0" className="form-input" value={rate} onChange={(e) => setRate(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">Quantity *</label>
-                <input type="number" step="0.01" min="0.01" className="form-input" value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">GST Rate (%)</label>
-                <select className="form-input" value={gstRate} onChange={(e) => setGstRate(e.target.value)}>
-                  <option value="0">0%</option>
-                  <option value="5">5%</option>
-                  <option value="12">12%</option>
-                  <option value="18">18%</option>
-                  <option value="28">28%</option>
-                </select>
-              </div>
-              <div>
-                <label className="form-label">Settlement Mode *</label>
-                <select className="form-input" value={officeMode} onChange={(e) => setOfficeMode(e.target.value)}>
-                  <option value="CASH">Cash (Reduces Cash Balance)</option>
-                  <option value="BANK">Bank (Reduces Bank Balance)</option>
-                  <option value="CREDIT">Credit (Pay Later)</option>
-                </select>
-              </div>
-              <div>
-                <label className="form-label">Purchase Date *</label>
-                <input type="date" className="form-input" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} required />
-              </div>
-            </div>
-
-            {selectedProductId && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '10px', fontSize: '13px' }}>
-                <input type="checkbox" checked={updateStock} onChange={(e) => setUpdateStock(e.target.checked)} />
-                Add purchased quantity to stock inventory
-              </label>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '14px', padding: '12px', background: '#f8fafc', borderRadius: '8px' }}>
-              <div>Taxable Value: <strong>{formatCurrency(officeCalc.taxable)}</strong></div>
-              <div>GST ({gstRate}%): <strong>{formatCurrency(officeCalc.gst)}</strong></div>
-              <div style={{ fontSize: '16px' }}>Total Amount: <strong>{formatCurrency(officeCalc.total)}</strong></div>
-              <button type="submit" className="btn-primary" disabled={officeSaving}>
-                {officeSaving ? 'Saving...' : 'Save Office Purchase'}
-              </button>
-            </div>
-          </form>
-
-          <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
-            <h3 style={{ marginTop: 0 }}>Office Purchase Register</h3>
-            <table className="table" style={{ width: '100%' }}>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Purchase #</th>
-                  <th>Party</th>
-                  <th>Category / Item</th>
-                  <th>Rate × Qty</th>
-                  <th>Taxable</th>
-                  <th>GST</th>
-                  <th>Total</th>
-                  <th>Mode / Status</th>
-                  <th>History</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!officePurchases.length ? (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', padding: '18px' }}>No office purchases recorded yet.</td></tr>
-                ) : officePurchases.map((op) => (
-                  <tr key={op.id}>
-                    <td>{String(op.purchaseDate).slice(0, 10)}</td>
-                    <td><strong>{op.purchaseNumber}</strong></td>
-                    <td>{op.partyName}</td>
-                    <td>{op.categoryName} — {op.itemName}</td>
-                    <td>{formatCurrency(op.rate)} × {op.quantity}</td>
-                    <td>{formatCurrency(op.taxableValue)}</td>
-                    <td>{formatCurrency(op.gstAmount)} ({op.gstRate}%)</td>
-                    <td><strong>{formatCurrency(op.totalAmount)}</strong></td>
-                    <td>{op.settlementMode} / {op.settlementStatus}</td>
-                    <td>
-                      {op.settlementMode === 'CREDIT' && (
-                        <button type="button" className="btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleOpenCreditHistory('OFFICE', op.id, op.purchaseNumber)}>
-                          History
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Credit Settlements Tab */}
-      {!loading && activeTab === 'credit' && (
-        <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
-          <h3 style={{ marginTop: 0 }}>Pending Credit Purchases</h3>
-          <table className="table" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>Type</th>
-                <th>Ref</th>
-                <th>Date</th>
-                <th>Party / Driver</th>
-                <th>Items</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Pending</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!creditItems.length ? (
-                <tr><td colSpan={9} style={{ textAlign: 'center', padding: '18px' }}>No pending credit purchases.</td></tr>
-              ) : creditItems.map((item) => (
-                <tr key={item.key}>
-                  <td>{item.sourceType}</td>
-                  <td><strong>{item.label}</strong></td>
-                  <td>{item.date}</td>
-                  <td>{item.party}</td>
-                  <td>{item.items}</td>
-                  <td>{formatCurrency(item.total)}</td>
-                  <td>{formatCurrency(item.paid)}</td>
-                  <td style={{ color: '#c2410c', fontWeight: 700 }}>{formatCurrency(item.pending)}</td>
-                  <td style={{ display: 'flex', gap: '6px' }}>
-                    <button type="button" className="btn-primary" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={() => handleOpenCreditSettle(item)}>
-                      Settle
-                    </button>
-                    <button type="button" className="btn-secondary" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={() => handleOpenCreditHistory(item.sourceType, item.referenceId, item.label)}>
-                      History
-                    </button>
-                  </td>
-                </tr>
+                  <span>{t.label}</span>
+                  <span className="pur-tab-count">{t.count}</span>
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </div>
+          </div>
 
-      {/* Driver Purchase Amount Modal */}
-      {driverTarget && (
-        <dialog ref={dialog} className="invoice-dialog" aria-labelledby="invoice-heading"
-          onCancel={e => drvSaving ? e.preventDefault() : setDriverTarget(null)}
-          onClick={e => { if (!drvSaving && e.target === e.currentTarget) setDriverTarget(null); }}>
-          <div className="invoice-content">
-            <h3 id="invoice-heading" style={{ marginTop: 0 }}>Purchase amounts · {driverTarget.loadLabel}</h3>
-            <p style={{ fontSize: '13px', color: '#475569' }}>
-              {driverTarget.driverName} · Invoice {driverTarget.invoiceNumber}
-            </p>
-            <form onSubmit={handleSaveDriverSettle} style={{ display: 'grid', gap: '10px' }}>
-              {driverItems.length > 0 && (
-                <div style={{ overflowX: 'auto' }}>
-                  {driverTarget.invoiceAmount != null && driverItems.every(item => item.amount == null) && (
-                    <p>Previous invoice total {formatCurrency(driverTarget.invoiceAmount)}. Enter the breakdown below.</p>
-                  )}
-                  <table className="table" style={{ width: '100%' }}>
-                    <thead><tr><th>Item</th><th>Qty</th><th>Amount (₹)</th><th>Rate (₹/unit)</th></tr></thead>
-                    <tbody>{driverItems.map(item => (
+          {/* 4-Column Compact KPI Row */}
+          <div className="pur-metrics-grid">
+            <div className="pur-metric-card amber">
+              <div className="pur-metric-label">Driver Invoices Awaiting Amount</div>
+              <div className="pur-metric-value">{summary.driverPendingCount}</div>
+            </div>
+            <div className="pur-metric-card blue">
+              <div className="pur-metric-label">Office Purchases (Range)</div>
+              <div className="pur-metric-value">{formatCurrency(summary.officeTotal)}</div>
+            </div>
+            <div className="pur-metric-card orange">
+              <div className="pur-metric-label">Pending Credit Payable</div>
+              <div className="pur-metric-value orange">{formatCurrency(summary.creditPendingTotal)}</div>
+            </div>
+            <div className="pur-metric-card green">
+              <div className="pur-metric-label">Settled (Cash / Bank)</div>
+              <div className="pur-metric-value green">{formatCurrency(summary.settledCashBank)}</div>
+            </div>
+          </div>
+
+          {loading && <div className="pur-card pur-loading">Loading purchases...</div>}
+
+          {/* Driver Purchases Tab */}
+          {!loading && activeTab === 'driver' && (
+            <div className="pur-card">
+              <div className="pur-card-header">
+                <h3>Driver Submitted Purchase Invoices</h3>
+                <span className="pur-count-pill">{driverPurchases.length} records</span>
+              </div>
+              <div className="pur-table-wrap">
+                <table className="pur-table">
+                  <thead>
+                    <tr>
+                      <th>Load / Trip</th>
+                      <th>Driver</th>
+                      <th>Items</th>
+                      <th>Invoice #</th>
+                      <th>Amount (₹)</th>
+                      <th>Mode</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {!driverPurchases.length ? (
+                      <tr><td colSpan={8} className="pur-empty-cell">No driver purchase loads found for this range.</td></tr>
+                    ) : driverPurchases.map((item) => (
                       <tr key={item.id}>
-                        <td>{item.name}</td><td>{item.quantity}</td>
-                        <td><input type="number" min="0" step="0.01" required className="form-input"
-                          aria-label={`Amount for ${item.name}`} style={{ minWidth: 100 }}
-                          value={lineAmounts[item.id] ?? ''}
-                          onChange={e => setLineAmounts({ ...lineAmounts, [item.id]: e.target.value })} /></td>
-                        <td>{lineAmounts[item.id] !== '' && item.quantity > 0
-                          ? formatCurrency(Number(lineAmounts[item.id]) / item.quantity) : '—'}</td>
+                        <td><strong>{item.loadLabel}</strong><br /><small style={{ color: '#64748b' }}>{item.tripLabel}</small></td>
+                        <td>{item.driverName}</td>
+                        <td>{item.items?.some(line => line.amount != null || line.taxableValue != null)
+                          ? item.items.map(line => (
+                            <div key={line.id}>
+                              {line.name} × {line.quantity} · {formatCurrency(line.totalValue ?? line.amount)}
+                              {line.gstRate > 0 ? ` (GST ${line.gstRate}%)` : ''}
+                            </div>
+                          ))
+                          : item.itemsSummary}</td>
+                        <td>
+                          {item.invoiceNumber}
+                          {item.invoiceUrl && (
+                            <>
+                              <br />
+                              <a href={item.invoiceUrl} target="_blank" rel="noreferrer" className="pur-link">
+                                View Invoice
+                              </a>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          {item.invoiceAmount !== null ? formatCurrency(item.invoiceAmount) : <em style={{ color: '#64748b' }}>Not Entered</em>}
+                          {item.gstAmount > 0 && (
+                            <div style={{ fontSize: '11px', color: '#64748b' }}>
+                              GST {formatCurrency(item.gstAmount)} ({item.gstSplitType === 'IGST' ? 'IGST' : 'CGST+SGST'})
+                            </div>
+                          )}
+                        </td>
+                        <td>{item.settlementMode || '-'}</td>
+                        <td>
+                          <span className={`pur-status-pill ${statusPillClass(item.settlementStatus)}`}>
+                            {item.settlementStatus}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="pur-btn-primary pur-btn-sm"
+                            onClick={() => handleOpenEntryModal('driver', item)}
+                          >
+                            {item.invoiceAmount === null ? 'Enter Amount' : 'Update'}
+                          </button>
+                        </td>
                       </tr>
-                    ))}</tbody>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Purchase Return Tab */}
+          {!loading && activeTab === 'return' && (
+            <div className="pur-card">
+              <div className="pur-card-header">
+                <h3>Empty / Defective Purchase Returns</h3>
+                <span className="pur-count-pill">{returnPurchases.length} records</span>
+              </div>
+              <div className="pur-table-wrap">
+                <table className="pur-table">
+                  <thead>
+                    <tr>
+                      <th>Load / Trip</th>
+                      <th>Driver</th>
+                      <th>Items</th>
+                      <th>Invoice / ERV #</th>
+                      <th>Amount (₹)</th>
+                      <th>Mode</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {!returnPurchases.length ? (
+                      <tr><td colSpan={8} className="pur-empty-cell">No purchase return loads found for this range.</td></tr>
+                    ) : returnPurchases.map((item) => (
+                      <tr key={item.id}>
+                        <td><strong>{item.loadLabel}</strong><br /><small style={{ color: '#64748b' }}>{item.tripLabel}</small></td>
+                        <td>{item.driverName}</td>
+                        <td>{item.items?.some(line => line.amount != null || line.taxableValue != null)
+                          ? item.items.map(line => (
+                            <div key={line.id}>
+                              {line.name} × {line.quantity} · {formatCurrency(line.totalValue ?? line.amount)}
+                              {line.gstRate > 0 ? ` (GST ${line.gstRate}%)` : ''}
+                            </div>
+                          ))
+                          : item.itemsSummary}</td>
+                        <td>
+                          {item.invoiceNumber || item.ervNumber || '-'}
+                          {item.invoiceUrl && (
+                            <>
+                              <br />
+                              <a href={item.invoiceUrl} target="_blank" rel="noreferrer" className="pur-link">
+                                View Invoice
+                              </a>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          {item.invoiceAmount !== null ? formatCurrency(item.invoiceAmount) : <em style={{ color: '#64748b' }}>Not Entered</em>}
+                          {item.gstAmount > 0 && (
+                            <div style={{ fontSize: '11px', color: '#64748b' }}>
+                              GST {formatCurrency(item.gstAmount)} ({item.gstSplitType === 'IGST' ? 'IGST' : 'CGST+SGST'})
+                            </div>
+                          )}
+                        </td>
+                        <td>{item.settlementMode || '-'}</td>
+                        <td>
+                          <span className={`pur-status-pill ${statusPillClass(item.settlementStatus)}`}>
+                            {item.settlementStatus}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="pur-btn-primary pur-btn-sm"
+                            onClick={() => handleOpenEntryModal('return', item)}
+                          >
+                            {item.invoiceAmount === null ? 'Enter Amount' : 'Update'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Office Purchases Tab (2-column split: Form | Register) */}
+          {!loading && activeTab === 'office' && (
+            <div className="pur-office-layout">
+              <form className="pur-card" onSubmit={handleCreateOfficePurchase}>
+                <div className="pur-card-header">
+                  <h3>New Office Purchase</h3>
+                </div>
+                <div className="pur-form-grid">
+                  <div>
+                    <label className="pur-form-label">Party Name *</label>
+                    <input className="pur-form-input" value={partyName} onChange={(e) => setPartyName(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Invoice Number</label>
+                    <input className="pur-form-input" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
+                  </div>
+                  <div className="pur-col-span-2">
+                    <label className="pur-form-label">Stock Management Item (Category)</label>
+                    <select
+                      className="pur-form-input"
+                      value={selectedProductId}
+                      onChange={(e) => handleSelectCatalogProduct(e.target.value)}
+                    >
+                      <option value="">-- Select Stock Item / Custom --</option>
+                      {catalog.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.categoryName} - {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Item Name *</label>
+                    <input className="pur-form-input" value={customItemName} onChange={(e) => setCustomItemName(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Category</label>
+                    <input className="pur-form-input" value={customCategoryName} onChange={(e) => setCustomCategoryName(e.target.value)} placeholder="e.g. NFRA" />
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Rate (₹) *</label>
+                    <input type="number" step="0.01" min="0" className="pur-form-input" value={rate} onChange={(e) => setRate(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Quantity *</label>
+                    <input type="number" step="0.01" min="0.01" className="pur-form-input" value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
+                  </div>
+                  <div>
+                    <label className="pur-form-label">GST Rate (%)</label>
+                    <select className="pur-form-input" value={gstRate} onChange={(e) => setGstRate(e.target.value)}>
+                      <option value="0">0%</option>
+                      <option value="5">5%</option>
+                      <option value="12">12%</option>
+                      <option value="18">18%</option>
+                      <option value="28">28%</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="pur-form-label">Settlement Mode *</label>
+                    <select className="pur-form-input" value={officeMode} onChange={(e) => setOfficeMode(e.target.value)}>
+                      <option value="CASH">Cash (Reduces Cash)</option>
+                      <option value="BANK">Bank (Reduces Bank)</option>
+                      <option value="CREDIT">Credit (Pay Later)</option>
+                    </select>
+                  </div>
+                  <div className="pur-col-span-2">
+                    <label className="pur-form-label">Purchase Date *</label>
+                    <input type="date" className="pur-form-input" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} required />
+                  </div>
+                </div>
+
+                {selectedProductId && (
+                  <label className="pur-checkbox-row">
+                    <input type="checkbox" checked={updateStock} onChange={(e) => setUpdateStock(e.target.checked)} />
+                    Add purchased quantity to stock inventory
+                  </label>
+                )}
+
+                <div className="pur-office-summary">
+                  <div>Taxable: <strong>{formatCurrency(officeCalc.taxable)}</strong></div>
+                  <div>GST ({gstRate}%): <strong>{formatCurrency(officeCalc.gst)}</strong></div>
+                  <div className="pur-office-summary-total">
+                    <span>Total: <strong>{formatCurrency(officeCalc.total)}</strong></span>
+                    <button type="submit" className="pur-btn-primary" disabled={officeSaving}>
+                      {officeSaving ? 'Saving...' : 'Save Purchase'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div className="pur-card">
+                <div className="pur-card-header">
+                  <h3>Office Purchase Register</h3>
+                  <span className="pur-count-pill">{officePurchases.length} records</span>
+                </div>
+                <div className="pur-table-wrap">
+                  <table className="pur-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Purchase #</th>
+                        <th>Party</th>
+                        <th>Category / Item</th>
+                        <th>Rate × Qty</th>
+                        <th>Taxable</th>
+                        <th>GST</th>
+                        <th>Total</th>
+                        <th>Mode / Status</th>
+                        <th>History</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {!officePurchases.length ? (
+                        <tr><td colSpan={10} className="pur-empty-cell">No office purchases recorded yet.</td></tr>
+                      ) : officePurchases.map((op) => (
+                        <tr key={op.id}>
+                          <td>{String(op.purchaseDate).slice(0, 10)}</td>
+                          <td><strong>{op.purchaseNumber}</strong></td>
+                          <td>{op.partyName}</td>
+                          <td>{op.categoryName} — {op.itemName}</td>
+                          <td>{formatCurrency(op.rate)} × {op.quantity}</td>
+                          <td>{formatCurrency(op.taxableValue)}</td>
+                          <td>{formatCurrency(op.gstAmount)} ({op.gstRate}%)</td>
+                          <td><strong>{formatCurrency(op.totalAmount)}</strong></td>
+                          <td>
+                            {op.settlementMode}{' '}
+                            <span className={`pur-status-pill ${statusPillClass(op.settlementStatus)}`}>
+                              {op.settlementStatus}
+                            </span>
+                          </td>
+                          <td>
+                            {op.settlementMode === 'CREDIT' && (
+                              <button type="button" className="pur-btn-secondary pur-btn-sm" onClick={() => handleOpenCreditHistory('OFFICE', op.id, op.purchaseNumber)}>
+                                History
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
                   </table>
                 </div>
-              )}
-              <div>
-                <label className="form-label" htmlFor="driver-invoice-total">Total Purchase Amount (₹)</label>
-                <input id="driver-invoice-total" type="number" step="0.01" min="0.01" className="form-input"
-                  readOnly={driverItems.length > 0} value={drvAmount} onChange={e => setLegacyAmount(e.target.value)} required />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label className="form-label">Taxable Value (Optional)</label>
-                  <input type="number" step="0.01" min="0" className="form-input" value={drvTaxable} onChange={(e) => setDrvTaxable(e.target.value)} />
-                </div>
-                <div>
-                  <label className="form-label">GST Amount (Optional)</label>
-                  <input type="number" step="0.01" min="0" className="form-input" value={drvGst} onChange={(e) => setDrvGst(e.target.value)} />
-                </div>
-              </div>
-              <div>
-                <label className="form-label">Settlement Mode *</label>
-                <select className="form-input" value={drvMode} onChange={(e) => setDrvMode(e.target.value)}>
-                  <option value="CASH">Cash (Reduces Cash Balance)</option>
-                  <option value="BANK">Bank (Reduces Bank Balance)</option>
-                  <option value="CREDIT">Credit (Settle Later)</option>
-                </select>
-              </div>
-              <div>
-                <label className="form-label">Remarks</label>
-                <input className="form-input" value={drvRemarks} onChange={(e) => setDrvRemarks(e.target.value)} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
-                <button type="button" className="btn-secondary" disabled={drvSaving} onClick={() => setDriverTarget(null)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={drvSaving}>{drvSaving ? 'Saving...' : 'Save Settlement'}</button>
-              </div>
-            </form>
-          </div>
-        </dialog>
-      )}
-
-      {/* Credit Settlement Modal */}
-      {creditTarget && (
-        <div className="modal-overlay" onClick={() => !creditSaving && setCreditTarget(null)}>
-          <div className="modal-card" style={{ maxWidth: '440px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Settle Purchase Credit — {creditTarget.label}</h3>
-            <p style={{ fontSize: '13px', color: '#475569' }}>Pending Balance: <strong>{formatCurrency(creditTarget.pending)}</strong></p>
-            <form onSubmit={handleSaveCreditSettle} style={{ display: 'grid', gap: '10px' }}>
-              <div>
-                <label className="form-label">Amount (₹) *</label>
-                <input type="number" step="0.01" min="0.01" max={creditTarget.pending} className="form-input" value={creditPayAmt} onChange={(e) => setCreditPayAmt(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">Payment Mode *</label>
-                <select className="form-input" value={creditPayMode} onChange={(e) => setCreditPayMode(e.target.value)}>
-                  <option value="CASH">Cash</option>
-                  <option value="BANK">Bank Transfer / UPI</option>
-                </select>
-              </div>
-              <div>
-                <label className="form-label">Payment Date *</label>
-                <input type="date" className="form-input" value={creditPayDate} onChange={(e) => setCreditPayDate(e.target.value)} required />
-              </div>
-              <div>
-                <label className="form-label">Reference #</label>
-                <input className="form-input" value={creditPayRef} onChange={(e) => setCreditPayRef(e.target.value)} />
-              </div>
-              <div>
-                <label className="form-label">Notes</label>
-                <input className="form-input" value={creditPayNotes} onChange={(e) => setCreditPayNotes(e.target.value)} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
-                <button type="button" className="btn-secondary" onClick={() => setCreditTarget(null)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={creditSaving}>{creditSaving ? 'Saving...' : 'Confirm Settlement'}</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Credit Payment History Modal */}
-      {historyTarget && (
-        <div className="modal-overlay" onClick={() => setHistoryTarget(null)}>
-          <div className="modal-card" style={{ maxWidth: '580px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Credit Payment History — {historyTarget.label}</h3>
-            {historyLoading ? <p>Loading...</p> : !historyRows.length ? <p>No payments recorded yet.</p> : (
-              <table className="table" style={{ width: '100%' }}>
-                <thead>
-                  <tr><th>Date</th><th>Amount</th><th>Mode</th><th>Ref</th><th>Notes</th><th>By</th></tr>
-                </thead>
-                <tbody>
-                  {historyRows.map((h) => (
-                    <tr key={h.id}>
-                      <td>{String(h.paymentDate).slice(0, 10)}</td>
-                      <td>{formatCurrency(h.amount)}</td>
-                      <td>{h.paymentMode}</td>
-                      <td>{h.paymentReference}</td>
-                      <td>{h.notes || '-'}</td>
-                      <td>{h.recordedByName}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
-              <button type="button" className="btn-secondary" onClick={() => setHistoryTarget(null)}>Close</button>
             </div>
-          </div>
-        </div>
-      )}
+          )}
+
+          {/* Credit Settlements Tab */}
+          {!loading && activeTab === 'credit' && (
+            <div className="pur-card">
+              <div className="pur-card-header">
+                <h3>Pending Credit Purchases</h3>
+                <span className="pur-count-pill">{creditItems.length} pending</span>
+              </div>
+              <div className="pur-table-wrap">
+                <table className="pur-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Ref</th>
+                      <th>Date</th>
+                      <th>Party / Driver</th>
+                      <th>Items</th>
+                      <th>Total</th>
+                      <th>Paid</th>
+                      <th>Pending</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {!creditItems.length ? (
+                      <tr><td colSpan={9} className="pur-empty-cell">No pending credit purchases.</td></tr>
+                    ) : creditItems.map((item) => (
+                      <tr key={item.key}>
+                        <td>{item.sourceType}</td>
+                        <td><strong>{item.label}</strong></td>
+                        <td>{item.date}</td>
+                        <td>{item.party}</td>
+                        <td>{item.items}</td>
+                        <td>{formatCurrency(item.total)}</td>
+                        <td>{formatCurrency(item.paid)}</td>
+                        <td style={{ color: '#c2410c', fontWeight: 700 }}>{formatCurrency(item.pending)}</td>
+                        <td className="pur-actions-cell">
+                          <button type="button" className="pur-btn-primary pur-btn-sm" onClick={() => handleOpenCreditSettle(item)}>
+                            Settle
+                          </button>
+                          <button type="button" className="pur-btn-secondary pur-btn-sm" onClick={() => handleOpenCreditHistory(item.sourceType, item.referenceId, item.label)}>
+                            History
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Redesigned Purchase Entry / Return Modal */}
+          {entryModal && (
+            <PurchaseEntryModal
+              target={entryModal.target}
+              mode={entryModal.mode}
+              saving={entrySaving}
+              onClose={() => { if (!entrySaving) setEntryModal(null); }}
+              onConfirm={handleConfirmEntryModal}
+            />
+          )}
+
+          {/* Credit Settlement Modal */}
+          {creditTarget && (
+            <div className="pur-modal-overlay" onClick={() => !creditSaving && setCreditTarget(null)}>
+              <div className="pur-modal-card" onClick={(e) => e.stopPropagation()}>
+                <h3>Settle Purchase Credit — {creditTarget.label}</h3>
+                <p className="pur-modal-sub">Pending Balance: <strong>{formatCurrency(creditTarget.pending)}</strong></p>
+                <form onSubmit={handleSaveCreditSettle}>
+                  <div className="pur-form-grid">
+                    <div>
+                      <label className="pur-form-label">Amount (₹) *</label>
+                      <input type="number" step="0.01" min="0.01" max={creditTarget.pending} className="pur-form-input" value={creditPayAmt} onChange={(e) => setCreditPayAmt(e.target.value)} required />
+                    </div>
+                    <div>
+                      <label className="pur-form-label">Payment Mode *</label>
+                      <select className="pur-form-input" value={creditPayMode} onChange={(e) => setCreditPayMode(e.target.value)}>
+                        <option value="CASH">Cash</option>
+                        <option value="BANK">Bank Transfer / UPI</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="pur-form-label">Payment Date *</label>
+                      <input type="date" className="pur-form-input" value={creditPayDate} onChange={(e) => setCreditPayDate(e.target.value)} required />
+                    </div>
+                    <div>
+                      <label className="pur-form-label">Reference #</label>
+                      <input className="pur-form-input" value={creditPayRef} onChange={(e) => setCreditPayRef(e.target.value)} />
+                    </div>
+                    <div className="pur-col-span-2">
+                      <label className="pur-form-label">Notes</label>
+                      <input className="pur-form-input" value={creditPayNotes} onChange={(e) => setCreditPayNotes(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="pur-modal-actions">
+                    <button type="button" className="pur-btn-secondary" onClick={() => setCreditTarget(null)}>Cancel</button>
+                    <button type="submit" className="pur-btn-primary" disabled={creditSaving}>{creditSaving ? 'Saving...' : 'Confirm Settlement'}</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* Credit Payment History Modal */}
+          {historyTarget && (
+            <div className="pur-modal-overlay" onClick={() => setHistoryTarget(null)}>
+              <div className="pur-modal-card wide" onClick={(e) => e.stopPropagation()}>
+                <h3>Credit Payment History — {historyTarget.label}</h3>
+                {historyLoading ? <p className="pur-modal-sub">Loading...</p> : !historyRows.length ? <p className="pur-modal-sub">No payments recorded yet.</p> : (
+                  <div className="pur-table-wrap">
+                    <table className="pur-table">
+                      <thead>
+                        <tr><th>Date</th><th>Amount</th><th>Mode</th><th>Ref</th><th>Notes</th><th>By</th></tr>
+                      </thead>
+                      <tbody>
+                        {historyRows.map((h) => (
+                          <tr key={h.id}>
+                            <td>{String(h.paymentDate).slice(0, 10)}</td>
+                            <td>{formatCurrency(h.amount)}</td>
+                            <td>{h.paymentMode}</td>
+                            <td>{h.paymentReference || '-'}</td>
+                            <td>{h.notes || '-'}</td>
+                            <td>{h.recordedByName || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="pur-modal-actions">
+                  <button type="button" className="pur-btn-secondary" onClick={() => setHistoryTarget(null)}>Close</button>
+                </div>
+              </div>
+            </div>
+          )}
         </main>
       </div>
     </div>
