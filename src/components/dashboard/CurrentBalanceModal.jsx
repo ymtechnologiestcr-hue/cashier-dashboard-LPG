@@ -36,8 +36,19 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
   const cashInEntries = entries.filter((e) => e.direction === 'IN');
   const cashOutEntries = entries.filter((e) => e.direction === 'OUT');
 
+  const getEntryCash = (entry) => {
+    if (entry.cash_amount !== undefined && entry.cash_amount !== null) {
+      return Number(entry.cash_amount || 0);
+    }
+    return String(entry.payment_mode || '').toUpperCase() === 'CASH'
+      ? Number(entry.amount || 0)
+      : 0;
+  };
+
   const totalInAmount = cashInEntries.reduce((sum, e) => sum + Number(e.amount || 0), 0);
   const totalOutAmount = cashOutEntries.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const totalInCashAmount = cashInEntries.reduce((sum, e) => sum + getEntryCash(e), 0);
+  const totalOutCashAmount = cashOutEntries.reduce((sum, e) => sum + getEntryCash(e), 0);
 
   // Find summary metrics
   const openingStr = metrics.find((m) => m.title === 'Opening Balance')?.value || '₹0';
@@ -54,8 +65,31 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
   };
 
   const getModeClass = (mode) => {
-    return mode?.toLowerCase() === 'cash' ? 'cash' : '';
+    const normalized = mode?.toUpperCase();
+    if (normalized === 'CASH') return 'cash';
+    if (normalized === 'SPLIT') return 'split';
+    return '';
   };
+
+  const renderModeCell = (entry) => (
+    <div className="mode-cell-stack">
+      <span className={`mode-pill ${getModeClass(entry.payment_mode)}`}>
+        {entry.payment_mode}
+      </span>
+      {entry.payment_mode?.toUpperCase() === 'SPLIT' &&
+        (Array.isArray(entry.split_payments) && entry.split_payments.length > 0 ? (
+          <div className="split-breakdown">
+            {entry.split_payments.map((leg, legIdx) => (
+              <span key={legIdx} className="split-breakdown-item">
+                {String(leg.mode || '').replace('_', ' ')}: ₹{Number(leg.amount || 0).toLocaleString('en-IN')}
+              </span>
+            ))}
+          </div>
+        ) : entry.split_missing ? (
+          <span className="split-missing">Split details unavailable</span>
+        ) : null)}
+    </div>
+  );
 
   const formatEntryType = (entry) => {
     if (entry.expense_name || entry.type_label) return entry.expense_name || entry.type_label;
@@ -166,7 +200,12 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                     Cash In
                     <span className="cb-count">- {cashInEntries.length} entries</span>
                   </div>
-                  <span>₹{totalInAmount.toLocaleString('en-IN')}</span>
+                  <div className="cb-table-header-amounts">
+                    <span>Cash: ₹{totalInCashAmount.toLocaleString('en-IN')}</span>
+                    {Math.abs(totalInAmount - totalInCashAmount) > 0.01 && (
+                      <span className="cb-sub-total">All: ₹{totalInAmount.toLocaleString('en-IN')}</span>
+                    )}
+                  </div>
                 </div>
                 <div className="cb-table-wrapper">
                   <table className="cb-table">
@@ -208,7 +247,7 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                               )}
                             </td>
                             <td className="col-mode">
-                              <span className={`mode-pill ${getModeClass(entry.payment_mode)}`}>{entry.payment_mode}</span>
+                              {renderModeCell(entry)}
                             </td>
                             <td className="col-amount success">+{entry.amount}</td>
                           </tr>
@@ -230,7 +269,12 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                     Cash Out
                     <span className="cb-count">- {cashOutEntries.length} entries</span>
                   </div>
-                  <span>₹{totalOutAmount.toLocaleString('en-IN')}</span>
+                  <div className="cb-table-header-amounts">
+                    <span>Cash: ₹{totalOutCashAmount.toLocaleString('en-IN')}</span>
+                    {Math.abs(totalOutAmount - totalOutCashAmount) > 0.01 && (
+                      <span className="cb-sub-total">All: ₹{totalOutAmount.toLocaleString('en-IN')}</span>
+                    )}
+                  </div>
                 </div>
                 <div className="cb-table-wrapper">
                   <table className="cb-table">
@@ -276,7 +320,7 @@ function CurrentBalanceModal({ date, metrics, onClose }) {
                               </div>
                             </td>
                             <td className="col-mode">
-                              <span className={`mode-pill ${getModeClass(entry.payment_mode)}`}>{entry.payment_mode}</span>
+                              {renderModeCell(entry)}
                             </td>
                             <td className="col-amount danger">-{entry.amount}</td>
                           </tr>

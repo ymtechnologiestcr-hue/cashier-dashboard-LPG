@@ -651,6 +651,24 @@ function CashIn() {
       return;
     }
 
+    const isSplitRequest = requestPaymentInputMode === 'SPLIT';
+    if (isSplitRequest) {
+      const invalidAmountRow = requestPayments.find((p) => {
+        const amt = Number(p.amount);
+        return !Number.isFinite(amt) || amt <= 0;
+      });
+      if (invalidAmountRow) {
+        setCashierPenaltyError('Enter a valid amount greater than 0 for each split payment row.');
+        return;
+      }
+      const expectedTotal = Number(cashierFormAmount) || 0;
+      const splitTotal = requestPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      if (expectedTotal > 0 && Math.abs(splitTotal - expectedTotal) > 0.01) {
+        setCashierPenaltyError(`Split total (₹${splitTotal.toFixed(2)}) must equal request amount (₹${expectedTotal.toFixed(2)}).`);
+        return;
+      }
+    }
+
     const nonCashPaymentWithoutId = requestPayments.find(p => p.mode !== 'CASH' && !String(p.transactionId || '').trim());
     if (nonCashPaymentWithoutId) {
       setCashierPenaltyError('Payment ID is required for non-cash modes.');
@@ -659,12 +677,28 @@ function CashIn() {
 
     setRequestSubmitting(true);
     try {
+      const normalizedSplitPayments = isSplitRequest
+        ? requestPayments.map((p) => {
+            const ref = String(p.transactionId || p.paymentId || '').trim();
+            return {
+              mode: p.mode,
+              amount: Number(p.amount),
+              transactionId: ref || null,
+              paymentId: ref || null,
+            };
+          })
+        : undefined;
+
       const payload = {
-        paymentMode: requestPaymentInputMode === 'SPLIT' ? 'SPLIT' : requestPayments[0].mode,
-        paymentId: requestPaymentInputMode === 'SPLIT' 
-          ? requestPayments.filter(p => p.mode !== 'CASH').map(p => p.transactionId).join(',') 
+        paymentMode: isSplitRequest ? 'SPLIT' : requestPayments[0].mode,
+        paymentId: isSplitRequest
+          ? normalizedSplitPayments
+              .filter((p) => p.mode !== 'CASH' && p.paymentId)
+              .map((p) => p.paymentId)
+              .join(',')
           : requestPayments[0].transactionId,
-        splitPayments: requestPaymentInputMode === 'SPLIT' ? requestPayments : undefined,
+        payments: normalizedSplitPayments,
+        splitPayments: normalizedSplitPayments,
         remarks: requestRemarks,
       };
 
@@ -897,17 +931,52 @@ function CashIn() {
       alert('Please enter a valid amount');
       return;
     }
+    const isSplitReceipt = receiptPaymentMode === 'SPLIT';
+    if (isSplitReceipt) {
+      const invalidRow = receiptPayments.find((p) => !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0);
+      if (invalidRow) {
+        alert('Enter a valid amount greater than 0 for each split payment row.');
+        return;
+      }
+      const nonCashNoRef = receiptPayments.find((p) => p.mode !== 'CASH' && !String(p.transactionId || '').trim());
+      if (nonCashNoRef) {
+        alert('Payment ID / UTR is required for non-cash split payment modes.');
+        return;
+      }
+      const splitTotal = receiptPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      if (Math.abs(splitTotal - Number(receiptAmount)) > 0.01) {
+        alert(`Split total (₹${splitTotal.toFixed(2)}) must equal receipt amount (₹${Number(receiptAmount).toFixed(2)}).`);
+        return;
+      }
+    }
+
     setReceiptSubmitting(true);
     try {
+      const normalizedReceiptSplits = isSplitReceipt
+        ? receiptPayments.map((p) => {
+            const ref = String(p.transactionId || p.paymentId || '').trim();
+            return {
+              mode: p.mode,
+              amount: Number(p.amount),
+              transactionId: ref || null,
+              paymentId: ref || null,
+            };
+          })
+        : null;
+
       const payload = {
         type: receiptType,
         amount: Number(receiptAmount),
         description: receiptDescription,
-        paymentMode: receiptPaymentMode === 'SPLIT' ? 'SPLIT' : receiptPayments[0].mode,
-        transferId: receiptPaymentMode === 'SPLIT' 
-          ? receiptPayments.filter(p => p.mode !== 'CASH').map(p => p.transactionId).join(',') 
+        paymentMode: isSplitReceipt ? 'SPLIT' : receiptPayments[0].mode,
+        transferId: isSplitReceipt
+          ? normalizedReceiptSplits
+              .filter((p) => p.mode !== 'CASH' && p.paymentId)
+              .map((p) => p.paymentId)
+              .join(',')
           : receiptPayments[0].transactionId || null,
-        payments: receiptPaymentMode === 'SPLIT' ? receiptPayments : null,
+        payments: normalizedReceiptSplits,
+        splitPayments: normalizedReceiptSplits,
       };
       const res = await createCashierReceipt(payload);
       if (res?.success) {
@@ -958,6 +1027,20 @@ function CashIn() {
         selectedCustomer.customerType === 'NEW' ||
         selectedCustomer.customer_type === 'NEW';
 
+      const normalizedOfficeSplits =
+        officePaymentMode === 'SPLIT'
+          ? officePayments.map((p) => {
+              const ref = String(p.transactionId || p.paymentId || '').trim();
+              return {
+                mode: p.mode,
+                method: p.mode,
+                amount: Number(p.amount),
+                transactionId: ref || null,
+                paymentId: ref || null,
+              };
+            })
+          : undefined;
+
       const response = await recordOfficeSale({
         customer_id: Number(selectedCustomer.id),
         customer_name: selectedCustomer.name,
@@ -966,11 +1049,19 @@ function CashIn() {
         items,
         empty_returned_qty: isSelectedNewCustomer ? 0 : undefined,
         payment_method: officePaymentMode === 'SPLIT' ? 'PART_PAYMENT' : officePayments[0].mode,
-        cash_amount: officePaymentMode === 'SPLIT' ? Number(officePayments.find(p => p.mode === 'CASH')?.amount || 0) : undefined,
-        transaction_id: officePaymentMode === 'SPLIT' 
-          ? officePayments.find(p => p.mode !== 'CASH')?.transactionId 
+        cash_amount: officePaymentMode === 'SPLIT'
+          ? normalizedOfficeSplits
+              .filter((p) => p.mode === 'CASH')
+              .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+          : undefined,
+        transaction_id: officePaymentMode === 'SPLIT'
+          ? normalizedOfficeSplits
+              .filter((p) => p.mode !== 'CASH' && p.transactionId)
+              .map((p) => p.transactionId)
+              .join(',')
           : officePayments[0].transactionId || undefined,
-        split_payments: officePaymentMode === 'SPLIT' ? officePayments : undefined,
+        payments: normalizedOfficeSplits,
+        split_payments: normalizedOfficeSplits,
       });
 
       if (response?.success) {

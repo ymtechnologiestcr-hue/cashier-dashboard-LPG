@@ -15,6 +15,17 @@ function formatAmount(val) {
   return `Rs. ${num.toLocaleString('en-IN')}`;
 }
 
+function formatModeLabel(entry) {
+  const mode = String(entry?.payment_mode || 'CASH').toUpperCase();
+  if (mode === 'SPLIT' && Array.isArray(entry?.split_payments) && entry.split_payments.length > 0) {
+    const legs = entry.split_payments.map(
+      (leg) => `${String(leg.mode || '').replace('_', ' ')}: Rs. ${Number(leg.amount || 0).toLocaleString('en-IN')}`
+    );
+    return `${mode}\n${legs.join('\n')}`;
+  }
+  return mode;
+}
+
 function formatTime(isoString) {
   if (!isoString) return '-';
   const d = new Date(isoString);
@@ -217,7 +228,7 @@ export async function exportCurrentBalancePdf({
           e.display_reference || e.reference_id || '-',
           e.source || e.payee || 'Customer',
           `${typeStr}${desc}`,
-          (e.payment_mode || 'CASH').toUpperCase(),
+          formatModeLabel(e),
           `+${cleanCurrency(e.amount)}`,
         ];
       })
@@ -286,7 +297,7 @@ export async function exportCurrentBalancePdf({
           e.display_reference || e.reference_id || '-',
           e.payee || e.source || 'N/A',
           `${typeStr}${desc}`,
-          (e.payment_mode || 'CASH').toUpperCase(),
+          formatModeLabel(e),
           `-${cleanCurrency(e.amount)}`,
         ];
       })
