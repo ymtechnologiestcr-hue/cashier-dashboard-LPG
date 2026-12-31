@@ -12,6 +12,7 @@ import {
   getCashierPurchaseCatalog,
   getCashierPurchaseCreditHistory,
   getCashierPurchaseReturns,
+  getTodaysCashFlow,
   settleCashierDriverPurchase,
   settleCashierPurchaseCredit,
   settleCashierPurchaseReturn,
@@ -37,6 +38,7 @@ export default function Purchases() {
   const [driverPurchases, setDriverPurchases] = useState([]);
   const [returnPurchases, setReturnPurchases] = useState([]);
   const [officePurchases, setOfficePurchases] = useState([]);
+  const [availableCash, setAvailableCash] = useState(null);
 
   // Reusable Purchase Entry modal state (driver purchase & purchase return)
   const [entryModal, setEntryModal] = useState(null); // { mode: 'driver' | 'return', target }
@@ -74,16 +76,20 @@ export default function Purchases() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [catRes, drvRes, retRes, offRes] = await Promise.all([
+      const [catRes, drvRes, retRes, offRes, cashRes] = await Promise.all([
         getCashierPurchaseCatalog(),
         getCashierDriverPurchases(dateRange),
         getCashierPurchaseReturns(dateRange),
         getCashierOfficePurchases(dateRange),
+        getTodaysCashFlow().catch(() => null),
       ]);
       setCatalog(catRes?.data || []);
       setDriverPurchases(drvRes?.data || []);
       setReturnPurchases(retRes?.data || []);
       setOfficePurchases(offRes?.data || []);
+      if (cashRes?.success) {
+        setAvailableCash(Number(cashRes.currentBalance ?? 0));
+      }
     } catch (err) {
       toast.error(err.message || 'Failed to load purchases');
     } finally {
@@ -199,8 +205,11 @@ export default function Purchases() {
       );
       setEntryModal(null);
       await loadAll();
+      return null;
     } catch (err) {
-      toast.error(err.message || 'Failed to save entry');
+      const message = err.message || 'Failed to save entry';
+      toast.error(message);
+      return message;
     } finally {
       setEntrySaving(false);
     }
@@ -224,6 +233,12 @@ export default function Purchases() {
     }
     if (!Number(rate) || Number(rate) <= 0 || !Number(quantity) || Number(quantity) <= 0) {
       toast.error('Enter valid rate and quantity');
+      return;
+    }
+    if (officeMode === 'CASH' && availableCash !== null && officeCalc.total > availableCash + 0.001) {
+      toast.error(
+        `Insufficient cash balance. Available ${formatCurrency(availableCash)}, required ${formatCurrency(officeCalc.total)}. Please try again later when the balance is available, or choose Bank / Credit.`
+      );
       return;
     }
     setOfficeSaving(true);
@@ -271,6 +286,17 @@ export default function Purchases() {
   const handleSaveCreditSettle = async (e) => {
     e.preventDefault();
     if (!creditTarget) return;
+    if (
+      creditPayMode === 'CASH' &&
+      creditTarget.sourceType !== 'RETURN' &&
+      availableCash !== null &&
+      Number(creditPayAmt || 0) > availableCash + 0.001
+    ) {
+      toast.error(
+        `Insufficient cash balance. Available ${formatCurrency(availableCash)}, required ${formatCurrency(creditPayAmt)}. Please try again later when the balance is available, or choose Bank Transfer / UPI.`
+      );
+      return;
+    }
     setCreditSaving(true);
     try {
       const res = await settleCashierPurchaseCredit({
@@ -727,6 +753,7 @@ export default function Purchases() {
             <PurchaseEntryModal
               target={entryModal.target}
               mode={entryModal.mode}
+              availableCash={availableCash}
               saving={entrySaving}
               onClose={() => { if (!entrySaving) setEntryModal(null); }}
               onConfirm={handleConfirmEntryModal}
