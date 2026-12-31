@@ -62,6 +62,7 @@ function buildInitialState(target) {
 export default function PurchaseEntryModal({
   target,
   mode = 'driver', // 'driver' | 'return'
+  availableCash = null,
   saving = false,
   onClose,
   onConfirm,
@@ -122,6 +123,26 @@ export default function PurchaseEntryModal({
     hasRealItems &&
     target.items.every((line) => line.taxableValue == null && line.amount == null);
 
+  // Estimate additional cash needed when switching/updating a driver purchase to CASH.
+  // Backend performs the exact authoritative check against the open drawer window.
+  const todayStr = (() => {
+    const d = new Date();
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  })();
+  const alreadyDeductedToday =
+    !isReturn &&
+    String(target.settlementMode || '').toUpperCase() === 'CASH' &&
+    target.invoiceAmount != null &&
+    String(target.settledAt || '').slice(0, 10) === todayStr
+      ? Number(target.invoiceAmount || 0)
+      : 0;
+  const requiredCash = round2(Math.max(0, computed.totalAmount - alreadyDeductedToday));
+  const hasLiveCash = !isReturn && settlementMode === 'CASH' && availableCash !== null && Number.isFinite(Number(availableCash));
+  const isCashInsufficient = hasLiveCash && requiredCash > Number(availableCash) + 0.001;
+  const insufficientMsg = isCashInsufficient
+    ? `Insufficient cash balance. Available ${formatCurrency(availableCash)}, required ${formatCurrency(requiredCash)}. Please try again later when the balance is available, or select Bank / Credit.`
+    : '';
+
   const handleLineChange = (index, field, value) => {
     setValidationError('');
     setLines((prev) =>
@@ -151,6 +172,10 @@ export default function PurchaseEntryModal({
       setValidationError('Total amount must be greater than ₹0.00.');
       return;
     }
+    if (isCashInsufficient) {
+      setValidationError(insufficientMsg);
+      return;
+    }
 
     const payload = {
       invoice_amount: computed.totalAmount,
@@ -169,7 +194,10 @@ export default function PurchaseEntryModal({
         : undefined,
     };
 
-    await onConfirm?.(payload);
+    const serverError = await onConfirm?.(payload);
+    if (typeof serverError === 'string' && serverError) {
+      setValidationError(serverError);
+    }
   };
 
   return (
@@ -386,23 +414,33 @@ export default function PurchaseEntryModal({
             <label htmlFor="pe-settlement-mode" className="pe-field-label">
               Settlement Mode <span className="pe-req">*</span>
             </label>
-            <select
-              id="pe-settlement-mode"
-              className="pe-select pe-field-control pe-mode-control"
-              disabled={saving}
-              value={settlementMode}
-              onChange={(e) => setSettlementMode(e.target.value)}
-            >
-              <option value="CASH">
-                {isReturn ? 'Cash (Adds to Cash Balance)' : 'Cash (Reduces Cash Balance)'}
-              </option>
-              <option value="BANK">
-                {isReturn ? 'Bank (Adds to Bank Balance)' : 'Bank (Reduces Bank Balance)'}
-              </option>
-              <option value="CREDIT">
-                {isReturn ? 'Credit (Receive Later)' : 'Credit (Settle Later)'}
-              </option>
-            </select>
+            <div className="pe-mode-wrap">
+              <select
+                id="pe-settlement-mode"
+                className="pe-select pe-field-control pe-mode-control"
+                disabled={saving}
+                value={settlementMode}
+                onChange={(e) => {
+                  setValidationError('');
+                  setSettlementMode(e.target.value);
+                }}
+              >
+                <option value="CASH">
+                  {isReturn ? 'Cash (Adds to Cash Balance)' : 'Cash (Reduces Cash Balance)'}
+                </option>
+                <option value="BANK">
+                  {isReturn ? 'Bank (Adds to Bank Balance)' : 'Bank (Reduces Bank Balance)'}
+                </option>
+                <option value="CREDIT">
+                  {isReturn ? 'Credit (Receive Later)' : 'Credit (Settle Later)'}
+                </option>
+              </select>
+              {hasLiveCash && (
+                <span className={`pe-balance-hint ${isCashInsufficient ? 'low' : ''}`}>
+                  Available Cash: {formatCurrency(availableCash)}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="pe-field-row">
@@ -418,8 +456,8 @@ export default function PurchaseEntryModal({
             />
           </div>
 
-          {validationError && (
-            <div className="pe-error" role="alert">{validationError}</div>
+          {(validationError || insufficientMsg) && (
+            <div className="pe-error" role="alert">{validationError || insufficientMsg}</div>
           )}
 
           <div className="pe-footer">
